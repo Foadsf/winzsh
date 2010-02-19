@@ -1,6 +1,4 @@
 /*
- * $Id: globals.h,v 2.44 1996/10/15 20:16:35 hzoli Exp $
- *
  * globals.h - global variables for zsh
  *
  * This file is part of zsh, the Z shell.

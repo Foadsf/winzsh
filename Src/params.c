@@ -1,6 +1,4 @@
 /*
- * $Id: params.c,v 2.41 1996/10/15 20:16:35 hzoli Exp $
- *
  * params.c - parameters
  *
  * This file is part of zsh, the Z shell.
@@ -275,9 +273,15 @@ isident(char *s)
     if (*ss != '[')
 	return 0;
     noeval = 1;
-    (void)mathevalarg(++ss, &ss);
+	/* WINNT patch */
+	++ss;
+	(void)mathevalarg(ss, &ss);
+	/* end WINNT patch */
     if (*ss == ',')
-	(void)mathevalarg(++ss, &ss);
+	/* WINNT patch */
+	++ss;
+	(void)mathevalarg(ss, &ss);
+	/* end WINNT patch */
     noeval = ne;		/* restore the value of noeval */
     if (*ss != ']' || ss[1])
 	return 0;
@@ -724,8 +728,9 @@ getstrvalue(Value v)
 	    break;
 	}
 
-	if (v->a == 0 && v->b == -1)
+	if (v->a == 0 && v->b == -1) {
 	    LASTALLOC_RETURN s;
+	}
 	if (v->a < 0)
 	    v->a += strlen(s);
 	if (v->b < 0)

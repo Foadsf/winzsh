@@ -1,6 +1,4 @@
 /*
- * $Id: hashtable.h,v 2.30 1996/10/15 20:16:35 hzoli Exp $
- *
  * hashtable.h - header file for hash table handling code
  *
  * This file is part of zsh, the Z shell.

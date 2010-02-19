@@ -1,6 +1,4 @@
 /*
- * $Id: zle_misc.c,v 2.30 1996/10/15 20:16:35 hzoli Exp $
- *
  * zle_misc.c - miscellaneous editor routines
  *
  * This file is part of zsh, the Z shell.

@@ -1,6 +1,4 @@
 /*
- * $Id: system.h,v 2.7 1996/10/15 20:16:35 hzoli Exp $
- *
  * system.h - system configuration header file
  *
  * This file is part of zsh, the Z shell.

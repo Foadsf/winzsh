@@ -1,6 +1,4 @@
 /*
- * $Id: mem.c,v 2.13 1996/10/15 20:16:35 hzoli Exp $
- *
  * mem.c - memory management
  *
  * This file is part of zsh, the Z shell.

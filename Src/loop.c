@@ -1,6 +1,4 @@
 /*
- * $Id: loop.c,v 2.4 1996/10/15 20:16:35 hzoli Exp $
- *
  * loop.c - loop execution
  *
  * This file is part of zsh, the Z shell.

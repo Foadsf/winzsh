@@ -1,6 +1,4 @@
 /*
- * $Id: zle_utils.c,v 2.15 1996/10/15 21:07:03 hzoli Exp $
- *
  * zle_utils.c - miscellaneous line editor utilities
  *
  * This file is part of zsh, the Z shell.

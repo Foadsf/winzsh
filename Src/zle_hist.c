@@ -1,6 +1,4 @@
 /*
- * $Id: zle_hist.c,v 2.24 1996/10/15 20:16:35 hzoli Exp $
- *
  * zle_hist.c - history editing
  *
  * This file is part of zsh, the Z shell.

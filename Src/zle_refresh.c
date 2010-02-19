@@ -1,6 +1,4 @@
 /*
- * $Id: zle_refresh.c,v 2.19 1996/10/15 20:16:35 hzoli Exp $
- *
  * zle_refresh.c - screen update
  *
  * This file is part of zsh, the Z shell.
@@ -260,11 +258,12 @@ refresh(void)
 	tsetcap(TCSTANDOUTEND, 0);
 	tsetcap(TCUNDERLINEEND, 0);
 
-        if (!clearflag)
+        if (!clearflag) {
             if (tccan(TCCLEAREOD))
                 tcout(TCCLEAREOD);
             else
                 cleareol = 1;   /* request: clear to end of line */
+	}
         if (t0 > -1)
             olnct = t0;
         if (termflags & TERM_SHORT)
@@ -794,7 +793,7 @@ moveto(int ln, int cl)
    instead of TCDOWN */
 
     while (ln > vln) {
-	if (vln < vmaxln - 1)
+	if (vln < vmaxln - 1) {
 	    if (ln > vmaxln - 1) {
 		if (tc_downcurs(vmaxln - 1 - vln))
 		    vcs = 0;
@@ -804,7 +803,8 @@ moveto(int ln, int cl)
 		    vcs = 0;
 		vln = ln;
 		continue;
-	    }
+		}
+	}
 	zputc('\r', shout), vcs = 0; /* safety precaution */
 	while (ln > vln) {
 	    zputc('\n', shout);

@@ -1,6 +1,4 @@
 /*
- * $Id: init.c,v 2.46 1996/10/15 20:16:35 hzoli Exp $
- *
  * init.c - main loop and initialization routines
  *
  * This file is part of zsh, the Z shell.

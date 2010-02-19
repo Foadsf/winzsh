@@ -1,6 +1,4 @@
 /*
- * $Id: hashtable.c,v 2.11 1996/10/15 20:16:35 hzoli Exp $
- *
  * hashtable.c - hash tables
  *
  * This file is part of zsh, the Z shell.

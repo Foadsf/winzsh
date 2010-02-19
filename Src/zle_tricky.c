@@ -1,6 +1,4 @@
 /*
- * $Id: zle_tricky.c,v 2.82 1996/10/24 10:02:00 hzoli Exp $
- *
  * zle_tricky.c - expansion and completion
  *
  * This file is part of zsh, the Z shell.
@@ -606,7 +604,8 @@ docomplete(int lst)
 	    if (*q == Equals) {
 		/* The word starts with `=', see if we can expand it. */
 		q = s + 1;
-		if (cmdnamtab->getnode(cmdnamtab, q) || hashcmd(q, pathchecked))
+		if (cmdnamtab->getnode(cmdnamtab, q) ||
+		    hashcmd(q, pathchecked)) {
 		    if (isset(RECEXACT))
 			lst = COMP_EXPAND;
 		    else {
@@ -617,7 +616,8 @@ docomplete(int lst)
 			for (t0 = cmdnamtab->hsize - 1; t0 >= 0; t0--)
 			    for (hn = cmdnamtab->nodes[t0]; hn;
 				 hn = hn->next) {
-				if (strpfx(q, hn->nam) && (fc = findcmd(hn->nam))) {
+				if (strpfx(q, hn->nam) &&
+				    (fc = findcmd(hn->nam))) {
 				    zsfree(fc);
 				    n++;
 				}
@@ -627,6 +627,7 @@ docomplete(int lst)
 
 			if (n == 1)
 			    lst = COMP_EXPAND;
+		    }
 		    }
 	    }
 	    if (lst == COMP_EXPAND_COMPLETE)
@@ -735,12 +736,14 @@ docomplete(int lst)
 		p = s;
 		if (*p == Tilde || *p == Equals)
 		    p++;
-		for (; *p; p++)
-		    if (itok(*p))
+		for (; *p; p++) {
+		    if (itok(*p)) {
 			if (*p != String && *p != Qstring)
 			    *p = ztokens[*p - Pound];
 			else if (p[1] == Inbrace)
 			    p++, skipparens(Inbrace, Outbrace, &p);
+		    }
+		}
 		docompletion(s, lst, lincmd, 1);
 	    }
 	} else
@@ -1288,7 +1291,7 @@ quotename(const char *s, char **e, char *te, int *pl)
 			   *u == (char)bangchar) ||
 	     (instring == 2 &&
 	      (*u == '$' || *u == '`' || *u == '\"')) ||
-	     (instring == 1 && *u == '\'')))
+	     (instring == 1 && *u == '\''))) {
 	    if (*u == '\n' || (instring == 1 && *u == '\'')) {
 		if (unset(RCQUOTES)) {
 		    *v++ = '\'';
@@ -1303,6 +1306,7 @@ quotename(const char *s, char **e, char *te, int *pl)
 		continue;
 	    } else
 		*v++ = '\\';
+	}
 	if(*u == Meta)
 	    *v++ = *u++;
 	*v++ = *u;
@@ -3458,7 +3462,8 @@ do_single(char *str)
 	    menuend = ll;
 	if (menuend && ((((char)line[menuend - 1]) != singlec) ||
 	    (menuend > 1 && singlec == ' ' &&
-	      (line[menuend - 2] == '\\' || line[menuend - 2] == STOUC(Meta)))))
+	     (line[menuend - 2] == '\\' ||
+	      line[menuend - 2] == STOUC(Meta))))) {
 	    if (parampre && singlec == '/' && ((char)line[menuend]) == '/')
 		addedsuffix = 0;
 	    /* Now insert the slash or space if there is none already. */
@@ -3473,6 +3478,7 @@ do_single(char *str)
 		if (!menuwe)
 		    cs = ccs;
 	    }
+    }
     }
     /* Move to the end of the word if requested. */
     if (isset(ALWAYSTOEND) || menuwe)
@@ -3872,7 +3878,7 @@ listmatches(void)
 	if (t1 != colsz - 1 || !clearflag)
 	    putc('\n', shout);
     }
-    if (clearflag)
+    if (clearflag) {
 	/* Move the cursor up to the prompt, if always_last_prompt *
 	 * is set and all that...                                  */
 	if (up < lines) {
@@ -3880,6 +3886,7 @@ listmatches(void)
 	    showinglist = -1;
 	} else
 	    clearflag = 0, putc('\n', shout);
+    }
 }
 
 /* This is used to print expansions. */

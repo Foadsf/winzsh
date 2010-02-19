@@ -1,6 +1,4 @@
 /*
- * $Id: glob.c,v 2.35 1996/10/15 20:16:35 hzoli Exp $
- *
  * glob.c - filename generation
  *
  * This file is part of zsh, the Z shell.
@@ -539,7 +537,7 @@ glob(LinkList list, LinkNode np)
     /* Deal with failures to match depending on options */
     if (matchct)
 	badcshglob |= 2;	/* at least one cmd. line expansion O.K. */
-    else if (!gf_nullglob)
+    else if (!gf_nullglob) {
 	if (isset(CSHNULLGLOB)) {
 	    badcshglob |= 1;	/* at least one cmd. line expansion failed */
 	} else if (isset(NOMATCH)) {
@@ -551,6 +549,7 @@ glob(LinkList list, LinkNode np)
 	    untokenize(*matchptr++ = dupstring(ostr));
 	    matchct = 1;
 	}
+    }
     /* Sort arguments in to lexical (and possibly numeric) order. *
      * This is reversed to facilitate insertion into the list.    */
     qsort((void *) & matchbuf[0], matchct, sizeof(char *),
@@ -655,7 +654,6 @@ insert(char *s)
 #ifndef WINNT
 	    if (gf_follow) {
 		if (!S_ISLNK(mode) || stat(unmeta(s), &buf2))
-/*		if (stat(unmeta(s), &buf2)) /* WINNT change, patch? will comment out for now */
 		    memcpy(&buf2, &buf, sizeof(buf));
 		statted = 2;
 		mode = buf2.st_mode;
@@ -833,17 +831,19 @@ hasbraces(char *str)
 	 * will match and expand to the characters in between. */
 	int bc;
 
-	for (bc = 0; *str; ++str)
+	for (bc = 0; *str; ++str) {
 	    if (*str == Inbrace) {
 		if (!bc && str[1] == Outbrace)
 		    *str++ = '{', *str = '}';
 		else
 		    bc++;
-	    } else if (*str == Outbrace)
+	    } else if (*str == Outbrace) {
 		if (!bc)
 		    *str = '}';
 		else if (!--bc)
 		    return 1;
+	    }
+	}
 	return 0;
     }
     /* Otherwise we need to look for... */
@@ -1020,11 +1020,12 @@ xpandbraces(LinkList list, LinkNode *np)
 	else if (*str2 == Outbrace) {
 	    if (--bc == 0)
 		break;
-	} else if (bc == 1)
+	} else if (bc == 1) {
 	    if (*str2 == Comma)
 		++comma;	/* we have {foo,bar} */
 	    else if (*str2 == '.' && str2[1] == '.')
 		dotdot++;	/* we have {num1..num2} */
+	}
     DPUTS(bc, "BUG: unmatched brace in xpandbraces()");
     if (!comma && dotdot) {
 	/* Expand range like 0..10 numerically: comma or recursive
@@ -1519,11 +1520,12 @@ scanner(Complist q)
 	    ;
 	}
 #endif /* WINNT */
-    if ((closure = q->closure))	/* (foo/)# - match zero or more dirs */
+    if ((closure = q->closure))	{/* (foo/)# - match zero or more dirs */
 	if (q->closure == 2)	/* (foo/)## - match one or more dirs */
 	    q->closure = 1;
 	else
 	    scanner(q->next);
+    }
     if ((c = q->comp)) {
 	/* Now the actual matching for the current path section. */
 	if (!(c->next || c->left) && !haswilds(c->str)) {
@@ -1703,9 +1705,9 @@ doesmatch(Comp c)
 	    savei = first;
 	    /* Loop over alternatives with exclusions: (foo~bar|...). *
 	     * Exclusions apply to the pattern in c->left.            */
-	    if (c->left || c->right)
+	    if (c->left || c->right) {
 		if (!doesmatch(c->left) ||
-		    (c->exclude && excluded(c, saves)))
+		    (c->exclude && excluded(c, saves))) {
 		    if (c->right) {
 			pptr = saves;
 			first = savei;
@@ -1713,6 +1715,8 @@ doesmatch(Comp c)
 			    return 0;
 		    } else
 			return 0;
+		}
+	    }
 	    if (*pptr && CLOSUREP(c)) {
 		/* With a closure (#), need to keep trying */
 		pat = c->str;

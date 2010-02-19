@@ -1,6 +1,4 @@
 /*
- * $Id: builtin.c,v 2.95 1996/10/16 22:47:53 hzoli Exp $
- *
  * builtin.c - builtin commands
  *
  * This file is part of zsh, the Z shell.
@@ -541,7 +539,7 @@ bin_fg(char *name, char **argv, char *ops, int func)
         /* If you immediately type "exit" after "jobs", this      *
          * will prevent zexit from complaining about stopped jobs */
 	stopmsg = 2;
-    if (!*argv)
+    if (!*argv) {
 	/* This block handles all of the default cases (no arguments).  bg,
 	fg and disown act on the current job, and jobs and wait act on all the
 	jobs. */
@@ -569,6 +567,7 @@ bin_fg(char *name, char **argv, char *ops, int func)
 		if (job != thisjob && jobtab[job].stat)
 		    waitjob(job, SIGINT);
 	    return 0;
+	}
 	}
 
     /* Defaults have been handled.  We now have an argument or two, or three...
@@ -2634,11 +2633,12 @@ bin_fc(char *nam, char **argv, char *ops, int func)
 		if (!editor)
 		    editor = DEFAULT_FCEDIT;
 
-		if (fcedit(editor, fil))
+		if (fcedit(editor, fil)) {
 		    if (stuff(fil))
 			zwarnnam("fc", "%e: %s", s, errno);
 		    else
 			retval = lastval;
+                }
 	    }
 	}
 	unlink(fil);
@@ -5187,12 +5187,13 @@ bin_read(char *name, char **args, char *ops, int func)
 	    }
 	    if (c == EOF || (c == '\n' && !zbuf))
 		break;
-	    if (!bslash && isep(c) && bptr == buf)
+	    if (!bslash && isep(c) && bptr == buf) {
 		if (iwsep(c))
 		    continue;
 		else if (!first) {
 		    first = 1;
 		    continue;
+		}
 		}
 	    bslash = c == '\\' && !bslash && !ops['r'];
 	    if (bslash)
@@ -5243,10 +5244,13 @@ bin_read(char *name, char **args, char *ops, int func)
 int
 zread(void)
 {
-    char cc, retry = 0;
+    char cc;
+#ifndef WINNT
+    char retry = 0;
+#endif /* WINNT */
 
     /* use zbuf if possible */
-    if (zbuf)
+    if (zbuf) {
 	/* If zbuf points to anything, it points to the next character in the
 	buffer.  This may be a null byte to indicate EOF.  If reading from the
 	buffer, move on the buffer pointer. */
@@ -5254,6 +5258,7 @@ zread(void)
 	    return zbuf++, STOUC(*zbuf++ ^ 32);
 	else
 	    return (*zbuf) ? STOUC(*zbuf++) : EOF;
+    }
     for (;;) {
 	/* read a character from readfd */
 #ifndef WINNT

@@ -1,6 +1,4 @@
 /*
- * $Id: jobs.c,v 2.17 1996/10/15 20:16:35 hzoli Exp $
- *
  * jobs.c - job control
  *
  * This file is part of zsh, the Z shell.
@@ -251,7 +249,7 @@ printjob(Job jn, int lng, int synch)
 	if (jn->stat & STAT_SUPERJOB &&
 	    jn->procs->status == SP_RUNNING && !pn->next)
 	    pn->status = SP_RUNNING;
-	if (pn->status != SP_RUNNING)
+	if (pn->status != SP_RUNNING) {
 	    if (WIFSIGNALED(pn->status)) {
 		sig = WTERMSIG(pn->status);
 		llen = strlen(sigmsg[sig]);
@@ -272,6 +270,7 @@ printjob(Job jn, int lng, int synch)
 	    } else if (isset(PRINTEXITVALUE) && isset(SHINSTDIN) &&
 		       WEXITSTATUS(pn->status))
 		sflag = 1;
+    }
     }
 
 /* print if necessary */

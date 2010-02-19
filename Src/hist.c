@@ -1,6 +1,4 @@
 /*
- * $Id: hist.c,v 2.27 1996/10/18 01:00:43 hzoli Exp $
- *
  * hist.c - history expansion
  *
  * This file is part of zsh, the Z shell.
@@ -601,11 +599,12 @@ hend(void)
 	save = 0;
     else {
 	*hptr = '\0';
-	if (hptr[-1] == '\n')
+	if (hptr[-1] == '\n') {
 	    if (chline[1]) {
 		*--hptr = '\0';
 	    } else
 		save = 0;
+	}
 	he = gethistent(curhist - 1);
 	if (!*chline || !strcmp(chline, "\n") ||
 	    (isset(HISTIGNOREDUPS) && he->text && !strcmp(he->text, chline)) ||

@@ -1,6 +1,4 @@
 /*
- * $Id: math.c,v 2.11 1996/10/15 20:16:35 hzoli Exp $
- *
  * math.c - mathematical expression evaluation
  *
  * This file is part of zsh, the Z shell.
@@ -331,7 +329,10 @@ zzlex(void)
 	    if (*ptr == 'x' || *ptr == 'X') {
 		unary = 0;
 		/* Should we set lastbase here? */
-		yyval = zstrtol(++ptr, &ptr, lastbase = 16);
+		/* WINNT patch */
+		++ptr;
+		yyval = zstrtol(ptr, &ptr, lastbase = 16);
+		/* end WINNT patch */
 		return NUM;
 	    }
 	/* Fall through! */

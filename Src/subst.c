@@ -1,6 +1,4 @@
 /*
- * $Id: subst.c,v 2.52 1996/10/15 20:16:35 hzoli Exp $
- *
  * subst.c - various substitutions
  *
  * This file is part of zsh, the Z shell.
@@ -293,7 +291,7 @@ filesub(char **namptr, int assign)
     if (!assign)
 	return;
 
-    if (assign < 3)
+    if (assign < 3) {
 	if ((*namptr)[1] && (sub = strchr(*namptr + 1, Equals))) {
 	    if (assign == 1)
 		for (ptr = *namptr; ptr != sub; ptr++)
@@ -306,6 +304,7 @@ filesub(char **namptr, int assign)
 	    }
 	} else
 	    return;
+	}
 
     ptr = *namptr;
     while ((sub = strchr(ptr, ':'))) {

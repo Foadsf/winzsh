@@ -1,6 +1,4 @@
 /*
- * $Id: zsh.h,v 2.49 1996/10/15 20:16:35 hzoli Exp $
- *
  * zsh.h - standard header file
  *
  * This file is part of zsh, the Z shell.

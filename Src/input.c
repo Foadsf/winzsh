@@ -1,6 +1,4 @@
 /*
- * $Id: input.c,v 2.11 1996/10/15 20:16:35 hzoli Exp $
- *
  * input.c - read and store lines of input
  *
  * This file is part of zsh, the Z shell.
@@ -195,7 +193,7 @@ inputline(void)
     unsigned char *ingetcline, *ingetcpmptl = NULL, *ingetcpmptr = NULL;
 
     /* If reading code interactively, work out the prompts. */
-    if (interact && isset(SHINSTDIN))
+    if (interact && isset(SHINSTDIN)) {
 	if (!isfirstln)
 	    ingetcpmptl = (unsigned char *)prompt2;
 	else {
@@ -203,6 +201,7 @@ inputline(void)
 	    if (rprompt)
 		ingetcpmptr = (unsigned char *)rprompt;
 	}
+    }
     if (!(interact && isset(SHINSTDIN) && SHTTY != -1 && isset(USEZLE))) {
 	/*
 	 * If not using zle, read the line straight from the input file.

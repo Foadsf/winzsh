@@ -1,6 +1,4 @@
 /*
- * $Id: signals.c,v 2.24 1996/10/15 20:16:35 hzoli Exp $
- *
  * signals.c - signals handling code
  *
  * This file is part of zsh, the Z shell.

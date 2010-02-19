@@ -1,6 +1,4 @@
 /*
- * $Id: zle_main.c,v 2.29 1996/10/25 19:27:45 hzoli Exp $
- *
  * zle_main.c - main routines for line editor
  *
  * This file is part of zsh, the Z shell.
@@ -818,12 +816,13 @@ getkeystring(char *s, int *len, int fromwhere, int *misc)
 		}
 	    default:
 		if ((idigit(*s) && *s < '8') || *s == 'x') {
-		    if (!fromwhere)
+		    if (!fromwhere) {
 			if (*s == '0')
 			    s++;
 			else if (*s != 'x') {
 			    *t++ = '\\', s--;
 			    continue;
+			}
 			}
 		    if (s[1] && s[2] && s[3]) {
 			svchar = s[3];
@@ -1189,7 +1188,7 @@ printfuncbind(HashNode hn, int printflags)
     int len = strlen(k->nam);
 
     if (k->func != func || funcfound >= MAXFOUND ||
-	((len <= 1) && mainbindtab[*k->nam] == z_sendstring))
+	((len <= 1) && mainbindtab[*(unsigned char *)k->nam] == z_sendstring))
 	return;
     if (!funcfound++)
 	fprintf(shout, " on");
