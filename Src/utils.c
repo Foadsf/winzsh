@@ -916,7 +916,7 @@ adjustwinsize(int from)
     if (from == 3)
 	usercols = columns > 0;
     
-    nt_getsize(&lines,&columns);
+    nt_getsize((int*) &lines, (int*) &columns);
 #endif /* WINNT */
 
     if (lines <= 0)
