@@ -47,6 +47,8 @@ tar -xzf winzsh-linux-x86_64.tar.gz && ./winzsh/bin/zsh -l
 
 On Windows, run `winzsh\zsh.cmd`, or start `winzsh\usr\bin\zsh.exe -l` with `CHERE_INVOKING=1` and `MSYS2_PATH_TYPE=inherit` (to keep the Windows PATH after the bundled tools). As in Git Bash, the runtime rewrites arguments that look like POSIX paths when it starts a Windows program, so write `cmd //c dir` instead of `cmd /c dir`.
 
+`zsh.com`/`zsh.exe` on Windows follows Cosmopolitan's convention for its own exit status: a non-Cosmopolitan parent (cmd, PowerShell, a Rust or .NET host) sees `exit N` as N×256. Inside the shell, `$?` is correct, including for Windows programs. To embed zsh in a Windows application that reads the shell's exit code, use the folder zip.
+
 The full upstream test suite passes everywhere except two tests that also fail with zsh 5.9 on macOS itself (`>&-` with BSD stdio, and xtrace quoting of a multibyte function name). They are kept, so that WinZsh behaves the way `/bin/zsh` on a Mac does; see `Scripts/check-known.sh`.
 
 ## Build

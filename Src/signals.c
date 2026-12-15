@@ -29,6 +29,10 @@
 
 #include "zsh.mdh"
 #include "signals.pro"
+
+#ifdef __COSMOPOLITAN__
+# include <cosmo.h>
+#endif
  
 /* Array describing the state of each signal: an element contains *
  * 0 for the default action or some ZSIG_* flags ored together.   */
@@ -473,6 +477,18 @@ wait_for_processes(void)
 
 	if (!pid)  /* no more children to reap */
 	    break;
+
+#ifdef __COSMOPOLITAN__
+	/*
+	 * On Windows a native program's exit code N comes back as the raw
+	 * status N, which the POSIX macros read as "killed by signal N".
+	 * Windows programs are not killed by signals: report exit code N.
+	 * (Cosmopolitan children, such as forked subshells, encode their
+	 * exit status as N << 8 and are unaffected.)
+	 */
+	if (pid > 0 && IsWindows() && WIFSIGNALED(status))
+	    status = (WTERMSIG(status) & 0xff) << 8;
+#endif
 
 	/* check if child returned was from process substitution */
 	for (;;) {

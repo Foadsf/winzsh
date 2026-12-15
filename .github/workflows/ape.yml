@@ -72,6 +72,10 @@ jobs:
           .\zsh.exe --version
           .\zsh.exe -fc 'autoload -Uz compinit && compinit -u -D && print compinit-ok; print $(print cmdsub); { print pipe } | read x; print $x; (print subshell); cmd.exe /c ver'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # A Windows program's exit code must reach $? as is (not as a signal).
+          $out = .\zsh.exe -fc 'cmd.exe /c exit 3; print st=$?'
+          $out
+          if ($out -ne 'st=3') { exit 1 }
           $env:HOME = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'h')).FullName
           $env:TERM = 'xterm-256color'
           .\zsh.exe -ic 'print -r -- "rc:[$PS1] $HISTSIZE"'
