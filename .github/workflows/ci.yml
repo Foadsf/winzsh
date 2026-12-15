@@ -49,8 +49,8 @@ jobs:
         run: sh Scripts/build.sh build && ./build/Src/zsh --version
       - name: macOS parity tests
         run: cd build && ZTST_verbose=2 make check TESTNUM=M
-      - name: Full test suite
-        run: sh Scripts/build.sh check
+      - name: Full test suite (known upstream 5.9 differences allowed)
+        run: sh Scripts/check-known.sh build
       - name: Package
         run: |
           DESTDIR=$PWD/dist sh Scripts/build.sh install
@@ -73,9 +73,7 @@ jobs:
           run: |
             sh Scripts/build.sh configure build
             cd build && ZTST_verbose=2 gmake check TESTNUM=M && cd ..
-            # Upstream's full suite has known FreeBSD-as-root failures (>&-,
-            # xtrace of multibyte names): reported, not blocking.
-            sh Scripts/build.sh check || echo 'upstream test failures (informational)'
+            sh Scripts/check-known.sh build gmake
 
   big-endian:
     # s390x is big-endian: proves the code does not assume byte order.
