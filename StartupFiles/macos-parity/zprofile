@@ -1,0 +1,27 @@
+# WinZsh: system-wide startup file for login shells.
+#
+# Installed as $etcdir/zprofile.  On macOS, /etc/zprofile builds PATH with
+# path_helper(8) from /etc/paths and /etc/paths.d/*.  Use path_helper where it
+# exists; elsewhere apply the same rules here, so the same files give the same
+# PATH on every platform.  Personal overrides go in ~/.zprofile.
+
+if [[ -x /usr/libexec/path_helper ]]; then
+    eval "$(/usr/libexec/path_helper -s)"
+elif [[ -r /etc/paths || -d /etc/paths.d ]]; then
+    () {
+        setopt localoptions extendedglob
+        local -a dirs files
+        local f d
+        files=(/etc/paths(N-.) /etc/paths.d/*(N-.on))
+        for f in $files; do
+            for d in ${(f)"$(<$f)"}; do
+                d=${d##[[:space:]]#}; d=${d%%[[:space:]]#}
+                [[ -n $d ]] && dirs+=($d)
+            done
+        done
+        # path_helper puts the listed directories first, then the rest of
+        # PATH, without duplicates.
+        typeset -gU path
+        path=($dirs $path)
+    }
+fi

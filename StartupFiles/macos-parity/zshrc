@@ -1,0 +1,61 @@
+# WinZsh: system-wide startup file for interactive shells.
+#
+# Installed as $etcdir/zshrc (the GLOBAL_ZSHRC compiled into zsh).  It gives
+# every platform the same interactive defaults that /etc/zshrc gives /bin/zsh
+# on macOS, so a session looks and behaves like one in macOS Terminal.
+# Put personal overrides in ~/.zshrc; see zshbuiltins(1) and zshoptions(1).
+
+# Display UTF-8 with combining characters correctly.
+if zmodload zsh/langinfo 2>/dev/null &&[[ ${langinfo[CODESET]:u} == UTF(-|)8 ]]; then
+    setopt COMBINING_CHARS
+fi
+
+# macOS disables the "log" builtin so that "log" runs the log(1) command.
+disable log
+
+# Command history, with the macOS sizes.
+HISTFILE=${ZDOTDIR:-$HOME}/.zsh_history
+HISTSIZE=2000
+SAVEHIST=1000
+
+# Beep on error.
+setopt BEEP
+
+# Key codes: from zkbd if the user generated them, otherwise from terminfo.
+if [[ -r ${ZDOTDIR:-$HOME}/.zkbd/${TERM}-${VENDOR} ]]; then
+    source ${ZDOTDIR:-$HOME}/.zkbd/${TERM}-${VENDOR}
+else
+    typeset -g -A key
+    () {
+        local -A cap=(
+            F1 kf1   F2 kf2   F3 kf3   F4 kf4   F5 kf5
+            F6 kf6   F7 kf7   F8 kf8   F9 kf9   F10 kf10
+            F11 kf11 F12 kf12 F13 kf13 F14 kf14 F15 kf15
+            F16 kf16 F17 kf17 F18 kf18 F19 kf19 F20 kf20
+            Backspace kbs  Insert kich1  Delete kdch1
+            Home khome     End kend
+            PageUp kpp     PageDown knp
+            Up kcuu1       Left kcub1    Down kcud1   Right kcuf1
+        )
+        local name
+        for name in ${(k)cap}; do
+            [[ -n ${terminfo[$cap[$name]]} ]] && key[$name]=${terminfo[$cap[$name]]}
+        done
+    }
+fi
+
+# Default key bindings.
+[[ -n ${key[Delete]} ]] && bindkey "${key[Delete]}" delete-char
+[[ -n ${key[Home]} ]]   && bindkey "${key[Home]}" beginning-of-line
+[[ -n ${key[End]} ]]    && bindkey "${key[End]}" end-of-line
+[[ -n ${key[Up]} ]]     && bindkey "${key[Up]}" up-line-or-search
+[[ -n ${key[Down]} ]]   && bindkey "${key[Down]}" down-line-or-search
+
+# Default prompt: user@host cwd %
+PS1="%n@%m %1~ %# "
+
+# Per-terminal extras, as macOS does for Terminal.app (zshrc_Apple_Terminal).
+() {
+    local etc=${${(%):-%x}:h}
+    [[ -n $TERM_PROGRAM && -r $etc/zshrc_$TERM_PROGRAM ]] && . "$etc/zshrc_$TERM_PROGRAM"
+}

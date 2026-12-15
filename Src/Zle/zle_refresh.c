@@ -2543,7 +2543,12 @@ singlerefresh(ZLE_STRING_T tmpline, int tmpll, int tmpcs)
 	    vsiz++;
 #endif
     }
-    vbuf = (REFRESH_STRING)zalloc(vsiz * sizeof(*vbuf));
+    /*
+     * Allocate one extra cell and terminate it: ZR_strlen() may be called
+     * on arbitrary slices of vbuf (same out-of-bounds fix as macOS zsh).
+     */
+    vbuf = (REFRESH_STRING)zalloc((vsiz + 1) * sizeof(*vbuf));
+    vbuf[vsiz] = zr_zr;
 
     if (tmpcs < 0) {
 #ifdef DEBUG
@@ -2697,6 +2702,11 @@ singlerefresh(ZLE_STRING_T tmpline, int tmpll, int tmpcs)
 	if ((winpos = nvcs - ((winw - hasam) / 2)) < 0)
 	    winpos = 0;
     }
+    /* winpos indexes vbuf directly: keep it within [0, vsiz]. */
+    if (winpos < 0)
+	winpos = 0;
+    if (winpos > vsiz)
+	winpos = vsiz;
     if (winpos) {
 	vbuf[winpos].chr = ZWC('<');	/* line continues to the left */
 	vbuf[winpos].atr = 0;
@@ -2707,7 +2717,7 @@ singlerefresh(ZLE_STRING_T tmpline, int tmpll, int tmpcs)
 	vbuf[winpos + winw - hasam] = zr_zr;
     }
     ZR_strcpy(nbuf[0], vbuf + winpos);
-    zfree(vbuf, vsiz * sizeof(*vbuf));
+    zfree(vbuf, (vsiz + 1) * sizeof(*vbuf));
     nvcs -= winpos;
 
     if (winpos < lpromptw) {

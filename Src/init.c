@@ -36,6 +36,37 @@
 
 #include "version.h"
 
+#ifdef __APPLE__
+/*
+ * macOS parity: Apple's /bin/zsh refuses to read zshenv files when the
+ * process carries the CS_INSTALLER code-signing flag.  csops() is a
+ * libsystem_kernel syscall whose header is not in the public SDK.
+ */
+extern int csops(pid_t pid, unsigned int ops, void *useraddr, size_t usersize);
+#define WINZSH_CS_OPS_STATUS 0
+#define WINZSH_CS_INSTALLER  0x00000008
+
+static int
+restrict_zshenv_source(void)
+{
+    uint32_t flags = 0;
+
+    if (!csops(getpid(), WINZSH_CS_OPS_STATUS, &flags, sizeof(flags))) {
+	if (flags & WINZSH_CS_INSTALLER) {
+	    fprintf(xtrerr ? xtrerr : stderr,
+		    "Refusing to load unsafe zshenv.\n");
+	    return 1;
+	}
+	return 0;
+    }
+    fprintf(xtrerr ? xtrerr : stderr,
+	    "Failed to fetch code signing information when loading zshenv.\n");
+    return 0;
+}
+#else
+#define restrict_zshenv_source() 0
+#endif
+
 /**/
 int noexitct = 0;
 
@@ -1321,8 +1352,10 @@ run_init_scripts(void)
 	} else
 	    source("/etc/suid_profile");
     } else {
+	int restrict_source = restrict_zshenv_source();
 #ifdef GLOBAL_ZSHENV
-	source(GLOBAL_ZSHENV);
+	if (!restrict_source)
+	    source(GLOBAL_ZSHENV);
 #endif
 
 	if (isset(RCS) && unset(PRIVILEGED))
@@ -1338,7 +1371,8 @@ run_init_scripts(void)
 		}
 	    }
 
-	    sourcehome(".zshenv");
+	    if (!restrict_source)
+		sourcehome(".zshenv");
 	}
 	if (islogin) {
 #ifdef GLOBAL_ZPROFILE
@@ -1707,7 +1741,7 @@ mod_export int use_exit_printed;
 
 /**/
 mod_export int
-zsh_main(UNUSED(int argc), char **argv)
+zsh_main(int argc, char **argv)
 {
     char **t, *runscript = NULL, *zsh_name;
     char *cmd;			/* argument to -c */
@@ -1715,6 +1749,12 @@ zsh_main(UNUSED(int argc), char **argv)
 #ifdef USE_LOCALE
     setlocale(LC_ALL, "");
 #endif
+
+    /* macOS parity: refuse an empty argv (execve with argc == 0). */
+    if (argc < 1 || !argv || !*argv) {
+	fprintf(stderr, "zsh: too few arguments\n");
+	exit(1);
+    }
 
     init_jobs(argv, environ);
 

@@ -1,0 +1,121 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  posix:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64-gcc,   os: ubuntu-24.04,     cc: gcc }
+          - { name: linux-x86_64-clang, os: ubuntu-24.04,     cc: clang }
+          - { name: linux-arm64-gcc,    os: ubuntu-24.04-arm, cc: gcc }
+          - { name: linux-x86_64-musl,  os: ubuntu-24.04,     cc: gcc, container: 'alpine:3.21' }
+          - { name: macos-arm64,        os: macos-15,         cc: clang }
+          - { name: macos-x86_64,       os: macos-15-intel,   cc: clang }
+    env:
+      CC: ${{ matrix.cc }}
+      BUILDDIR: ${{ github.workspace }}/build
+      PREFIX: /usr/local
+    steps:
+      - name: Install build tools (Alpine)
+        if: matrix.container
+        run: apk add --no-cache build-base autoconf ncurses-dev git
+      - uses: actions/checkout@v4
+      - name: Install build tools (Ubuntu)
+        if: runner.os == 'Linux' && !matrix.container
+        run: sudo apt-get update && sudo apt-get install -y autoconf libncurses-dev clang
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install autoconf
+      - name: Configure
+        run: sh Scripts/build.sh configure
+      - name: Build
+        run: sh Scripts/build.sh build && ./build/Src/zsh --version
+      - name: macOS parity tests
+        run: cd build && make check TESTNUM=M
+      - name: Full test suite
+        run: sh Scripts/build.sh check
+      - name: Package
+        run: |
+          DESTDIR=$PWD/dist sh Scripts/build.sh install
+          tar -C dist -czf winzsh-${{ matrix.name }}.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winzsh-${{ matrix.name }}
+          path: winzsh-${{ matrix.name }}.tar.gz
+
+  windows:
+    name: windows-x86_64-msys2
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      BUILDDIR: ${{ github.workspace }}/build
+      PREFIX: /usr
+      ETCDIR: /etc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          update: true
+          install: gcc make autoconf ncurses-devel libiconv-devel tar zip
+      - name: Configure
+        run: sh Scripts/build.sh configure
+      - name: Build
+        run: sh Scripts/build.sh build && ./build/Src/zsh.exe --version
+      - name: macOS parity tests
+        run: cd build && make check TESTNUM=M
+      - name: Full test suite
+        # Some upstream tests depend on POSIX features the Windows runtime
+        # only emulates; results are reported but do not block the build.
+        continue-on-error: true
+        run: sh Scripts/build.sh check
+      - name: Package portable zip
+        run: sh Scripts/package-windows.sh dist winzsh-windows-x86_64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winzsh-windows-x86_64
+          path: winzsh-windows-x86_64.zip
+
+  freebsd:
+    name: freebsd-x86_64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg install -y gmake autoconf ncurses
+          run: |
+            sh Scripts/build.sh configure build
+            cd build && gmake check TESTNUM=M && cd ..
+            sh Scripts/build.sh check
+
+  big-endian:
+    # s390x is big-endian: proves the code does not assume byte order.
+    name: linux-s390x-big-endian
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: uraimo/run-on-arch-action@v3
+        with:
+          arch: s390x
+          distro: ubuntu24.04
+          install: apt-get update && apt-get install -y build-essential autoconf libncurses-dev
+          run: |
+            sh Scripts/build.sh configure build
+            ./build/Src/zsh --version
+            cd build && make check TESTNUM=M

@@ -31,9 +31,9 @@ signames.c: signames1.awk signames2.awk ../config.h @SIGNAL_H@
 	$(AWK) -f $(sdir)/signames1.awk @SIGNAL_H@ >sigtmp.c
 	case "`$(CPP) --version </dev/null 2>&1`" in \
 	*"Free Software Foundation"*) \
-	$(CPP) -P sigtmp.c >sigtmp.out;; \
+	$(CPP) $(CPPFLAGS) -P sigtmp.c >sigtmp.out;; \
 	*) \
-	$(CPP) sigtmp.c >sigtmp.out;; \
+	$(CPP) $(CPPFLAGS) sigtmp.c >sigtmp.out;; \
 	esac
 	$(AWK) -f $(sdir)/signames2.awk sigtmp.out > $@
 	rm -f sigtmp.c sigtmp.out

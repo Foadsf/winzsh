@@ -1,0 +1,55 @@
+# Tests that WinZsh behaves like /bin/zsh on macOS (zsh 5.9 as Apple ships
+# it) on every platform.
+
+%prep
+
+  parity_rc=$ZTST_srcdir/../StartupFiles/macos-parity/zshrc
+  parity_profile=$ZTST_srcdir/../StartupFiles/macos-parity/zprofile
+  pf() { print hi }
+
+%test
+
+  [[ $ZSH_VERSION == 5.9 ]]
+0:shell reports the zsh version macOS ships
+
+  typeset -fx pf >/dev/null
+0:typeset -fx is accepted, as on macOS
+
+  functions -x 2 pf
+0:functions -x with a numeric argument still re-indents
+>pf () {
+>  print hi
+>}
+
+  functions -c -m pf pg
+1:other invalid functions options are still rejected
+?(eval):functions:1: invalid option(s)
+
+  (
+    TERM=dumb
+    source $parity_rc
+    print -r -- "[$PS1]" $HISTSIZE $SAVEHIST ${HISTFILE:t}
+    [[ -o beep ]] && print beep
+    whence -w log
+  )
+1:system zshrc gives the macOS interactive defaults
+>[%n@%m %1~ %# ] 2000 1000 .zsh_history
+>beep
+>log: none
+
+  (
+    mkdir -p paths.tmp/paths.d
+    print -l /opt/one '  /opt/two  ' '' >paths.tmp/paths
+    print /opt/three >paths.tmp/paths.d/50-three
+    path=(/usr/bin /opt/two)
+    # Run the zprofile logic against the test directory instead of /etc.
+    sed -e "s|/usr/libexec/path_helper|/nonexistent/path_helper|" \
+        -e "s|/etc/paths|$PWD/paths.tmp/paths|g" $parity_profile >paths.tmp/zprofile
+    source paths.tmp/zprofile
+    print -l $path
+  )
+0:system zprofile builds PATH with path_helper rules
+>/opt/one
+>/opt/two
+>/opt/three
+>/usr/bin

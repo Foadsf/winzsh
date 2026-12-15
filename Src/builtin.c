@@ -3263,8 +3263,12 @@ bin_functions(char *name, char **argv, Options ops, int func)
 	roff |= PM_CUR_FPATH;
     }
 
+    /*
+     * macOS parity: /bin/zsh on macOS accepts -x without a numeric
+     * argument (as in "typeset -fx name" / "declare -fx name") and
+     * ignores it, instead of failing with "invalid option(s)".
+     */
     if ((off & PM_UNDEFINED) || (OPT_ISSET(ops,'k') && OPT_ISSET(ops,'z')) ||
-	(OPT_ISSET(ops,'x') && !OPT_HASARG(ops,'x')) ||
 	(OPT_MINUS(ops,'X') && (OPT_ISSET(ops,'m') || !scriptname)) ||
 	(OPT_ISSET(ops,'c') && (OPT_ISSET(ops,'x') || OPT_ISSET(ops,'X') ||
 				OPT_ISSET(ops,'m')))) {
@@ -3309,7 +3313,7 @@ bin_functions(char *name, char **argv, Options ops, int func)
 	return 0;
     }
 
-    if (OPT_ISSET(ops,'x')) {
+    if (OPT_ISSET(ops,'x') && OPT_HASARG(ops,'x')) {
 	char *eptr;
 	expand = (int)zstrtol(OPT_ARG(ops,'x'), &eptr, 10);
 	if (*eptr) {
