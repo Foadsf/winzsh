@@ -25,6 +25,24 @@ The original zsh-nt was zsh 3.0.8, x86 only, built with MSVC 6. Its full history
 
 `Test/M01macosparity.ztst` checks each of these on every CI platform. External commands are not part of this: `ls`, `sed` and the rest come from the host OS, as in any shell.
 
+## Download
+
+[Releases](https://github.com/Foadsf/winzsh/releases) hold one self-contained executable per OS and CPU:
+
+| File | Runs on |
+|---|---|
+| `zsh-linux-<arch>` | any Linux distribution, fully static (musl): x86_64, aarch64, i686, armv7, riscv64, ppc64le, s390x |
+| `zsh-macos-universal` | macOS 11 or later, Apple silicon and Intel |
+| `zsh-freebsd-x86_64` | FreeBSD x86_64, static |
+| `winzsh-<platform>.tar.gz` | the same binary plus the function library and macOS-default `zshrc`/`zprofile` |
+
+The bare binary is the complete shell. Unpack the tarball anywhere if you also want completion (`compinit`) and other autoloaded functions: when they are not at the configured paths, zsh finds `share/zsh/5.9/functions` and `etc/zshrc` relative to its own `bin/` directory.
+
+```sh
+curl -fLO https://github.com/Foadsf/winzsh/releases/latest/download/winzsh-linux-x86_64.tar.gz
+tar -xzf winzsh-linux-x86_64.tar.gz && ./winzsh/bin/zsh -l
+```
+
 ## Build
 
 Requirements: a C compiler, GNU make, autoconf and ncurses (or another terminfo/termcap library).
@@ -34,32 +52,18 @@ sh Scripts/build.sh          # configure, build, run the test suite
 sudo sh Scripts/build.sh install
 ```
 
-`PREFIX` (default `/usr/local`), `ETCDIR` (default `/etc`, as on macOS), `DESTDIR`, `BUILDDIR`, `CC` and `CONFIGURE_EXTRA` change the defaults. `install` adds the macOS-equivalent `zshrc` and `zprofile` to `ETCDIR`, but never overwrites existing ones.
-
-### Windows
-
-Install [MSYS2](https://www.msys2.org/), open the **MSYS** shell, then:
-
-```sh
-pacman -S --needed gcc make autoconf ncurses-devel libiconv-devel zip
-PREFIX=/usr sh Scripts/build.sh
-sh Scripts/package-windows.sh dist winzsh-windows-x86_64.zip
-```
-
-The zip unpacks to a self-contained `winzsh` folder. Run `winzsh\zsh.cmd`, or point a Windows Terminal profile at `winzsh\usr\bin\zsh.exe -l`. CI also builds this zip on every push.
+`PREFIX` (default `/usr/local`), `ETCDIR` (default `/etc`, as on macOS), `DESTDIR`, `BUILDDIR`, `CC` and `CONFIGURE_EXTRA` change the defaults. `install` adds the macOS-equivalent `zshrc` and `zprofile` to `ETCDIR`, but never overwrites existing ones. `STATIC=1` links every module into the binary and, outside macOS, links it statically. `Scripts/package-portable.sh <name> <outdir>` builds the release binary and tarball for the host and smoke-tests the unpacked tarball.
 
 ## Platform status
 
 | Platform | Architectures | Status |
 |---|---|---|
-| Linux glibc | x86_64, arm64, s390x (big-endian) | built and tested in CI |
-| Linux musl (Alpine) | x86_64 | built and tested in CI |
-| macOS | arm64, x86_64 | built and tested in CI |
-| FreeBSD | x86_64 | built and tested in CI |
-| Windows 10/11 | x86_64 (arm64 through x64 emulation) | built in CI with the MSYS2 runtime (`msys-2.0.dll`) |
-| Windows, native Win32 without a POSIX runtime | x86_64, arm64 | roadmap: forward-port `Src/winnt` to zsh 5.9 |
+| Linux | x86_64, aarch64, i686, armv7, riscv64, ppc64le, s390x (big-endian) | static release binaries; full test suite in CI on x86_64 and arm64 |
+| macOS | arm64, x86_64 (universal binary) | release binary; full test suite in CI |
+| FreeBSD | x86_64 | static release binary; CI |
+| Windows 10/11 | x86_64, arm64 | **no release binary yet** |
 
-The native port is what the original zsh-nt did for zsh 3.0. Moving its fork emulation, signals and console layer onto the zsh 5.9 core is the main open work, tracked in the issues.
+Windows is the open item. The plan is one [Cosmopolitan](https://github.com/jart/cosmopolitan) "actually portable executable": a single file that runs natively on Windows, Linux, macOS and the BSDs on x86_64 and arm64, with no runtime DLL. The longer-term alternative is what the original zsh-nt did for zsh 3.0: forward-port the native Win32 layer in `Src/winnt` (fork emulation, signals, console) to the zsh 5.9 core.
 
 ## Licence
 

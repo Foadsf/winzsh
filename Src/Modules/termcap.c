@@ -42,6 +42,11 @@
 #ifdef HAVE_TGETENT
 
 #ifndef HAVE_BOOLCODES
+/*
+ * Use our own name: curses headers on some systems (musl, Cosmopolitan)
+ * declare boolcodes even when configure found no usable library table.
+ */
+#define boolcodes zsh_boolcodes
 static char *boolcodes[] = {
     "bw", "am", "ut", "cc", "xs", "YA", "YF", "YB", "xt", "xn", "eo",
     "gn", "hc", "HC", "km", "YC", "hs", "hl", "in", "YG", "da", "db",

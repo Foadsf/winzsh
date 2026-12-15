@@ -12,6 +12,8 @@
 #   CC, CFLAGS, CPPFLAGS, LDFLAGS                passed to configure
 #   JOBS       parallel make jobs                (default: number of CPUs)
 #   CONFIGURE_EXTRA  extra configure arguments
+#   STATIC=1   one self-contained binary: every module linked in, and on
+#              Linux/BSD a fully static executable (no libc/ncurses .so)
 #
 # The configure flags match the ones Apple uses for /bin/zsh, so the shell
 # accepts the same syntax and has the same limits as the one in macOS.
@@ -41,8 +43,16 @@ step_configure() {
     fi
     mkdir -p "$BUILDDIR"
     cd "$BUILDDIR"
+    static_args=
+    if [ "${STATIC:-0}" = 1 ]; then
+        static_args=--disable-dynamic
+        case $(uname -s) in
+            Darwin) ;;  # Apple supports no static libSystem; ncurses is part of macOS
+            *) LDFLAGS="${LDFLAGS:-} -static"; export LDFLAGS ;;
+        esac
+    fi
     # shellcheck disable=SC2086
-    "$srcdir/configure" \
+    "$srcdir/configure" $static_args \
         --prefix="$PREFIX" \
         --enable-etcdir="$ETCDIR" \
         --with-tcsetpgrp \
@@ -65,12 +75,9 @@ step_check() {
 
 step_install() {
     cd "$BUILDDIR"
+    # The man pages and run-help files need yodl to generate, so they are
+    # not installed from a git checkout.
     $MAKE DESTDIR="$DESTDIR" install.bin install.modules install.fns
-    # Upstream's runhelp target needs the generated manual (yodl); install it
-    # only when the help files exist.
-    if [ -d "$BUILDDIR/Doc/help" ]; then
-        $MAKE DESTDIR="$DESTDIR" install.runhelp
-    fi
     mkdir -p "$DESTDIR$ETCDIR"
     for f in zshrc zprofile; do
         if [ -e "$DESTDIR$ETCDIR/$f" ]; then

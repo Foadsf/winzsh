@@ -5877,7 +5877,7 @@ zexit(int val, enum zexit_t from_where)
 	    sourcehome(".zlogout");
 #ifdef GLOBAL_ZLOGOUT
 	    if (isset(RCS) && isset(GLOBALRCS))
-		source(GLOBAL_ZLOGOUT);
+		source(winzsh_global_rc(GLOBAL_ZLOGOUT));
 #endif
 	}
     }

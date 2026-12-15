@@ -1,0 +1,149 @@
+name: release
+
+# Builds one self-contained zsh binary per OS/CPU, plus a relocatable
+# tarball with the function library and macOS-default startup files, and
+# publishes them as a GitHub release.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to create or update (e.g. v5.9-winzsh.1)
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  ALPINE: alpine:3.21
+  ALPINE_PKGS: build-base autoconf ncurses-dev ncurses-static
+
+jobs:
+  linux:
+    # Fully static musl executables: no glibc, ncurses or loader dependency,
+    # so they run on any Linux distribution of that CPU family.
+    name: linux-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64,  runner: ubuntu-24.04,     platform: linux/amd64 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm, platform: linux/arm64 }
+          - { arch: i686,    runner: ubuntu-24.04,     platform: linux/386 }
+          - { arch: armv7,   runner: ubuntu-24.04-arm, platform: linux/arm/v7 }
+          - { arch: riscv64, runner: ubuntu-24.04,     platform: linux/riscv64 }
+          - { arch: ppc64le, runner: ubuntu-24.04,     platform: linux/ppc64le }
+          - { arch: s390x,   runner: ubuntu-24.04,     platform: linux/s390x }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - name: Build in Alpine (${{ matrix.platform }})
+        run: |
+          docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/src" -w /src $ALPINE sh -c "
+            set -e
+            apk add --no-cache $ALPINE_PKGS file
+            BUILDDIR=/tmp/b sh Scripts/package-portable.sh linux-${{ matrix.arch }} dist
+            file dist/zsh-linux-${{ matrix.arch }}
+            cd /tmp/b && mkdir -p Test && cd Test && ZTST_srcdir=/src/Test ../Src/zsh +Z -f /src/Test/ztst.zsh /src/Test/M01macosparity.ztst"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*
+
+  macos:
+    # Only libSystem and libncurses (both part of every macOS) are linked
+    # dynamically; Apple does not support fully static executables.
+    name: macos-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64,  runner: macos-15 }
+          - { arch: x86_64, runner: macos-15-intel }
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install autoconf
+      - run: sh Scripts/package-portable.sh macos-${{ matrix.arch }} dist
+      - run: otool -L dist/zsh-macos-${{ matrix.arch }}
+      - name: macOS parity tests
+        run: |
+          cd build-portable && mkdir -p Test && cd Test
+          ZTST_srcdir=$GITHUB_WORKSPACE/Test ../Src/zsh +Z -f $GITHUB_WORKSPACE/Test/ztst.zsh $GITHUB_WORKSPACE/Test/M01macosparity.ztst
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: dist/*
+
+  macos-universal:
+    name: macos-universal
+    needs: macos
+    runs-on: macos-15
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'macos-*', merge-multiple: true, path: in }
+      - name: Merge arm64 and x86_64 with lipo
+        run: |
+          mkdir -p dist
+          lipo -create in/zsh-macos-arm64 in/zsh-macos-x86_64 -output dist/zsh-macos-universal
+          lipo -info dist/zsh-macos-universal
+          mkdir t && tar -xzf in/winzsh-macos-arm64.tar.gz -C t
+          cp dist/zsh-macos-universal t/winzsh/bin/zsh
+          tar -czf dist/winzsh-macos-universal.tar.gz -C t winzsh
+          dist/zsh-macos-universal --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          path: dist/*
+
+  freebsd:
+    name: freebsd-x86_64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg install -y gmake autoconf
+          run: sh Scripts/package-portable.sh freebsd-x86_64 dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: freebsd-x86_64
+          path: dist/*
+
+  publish:
+    needs: [linux, macos-universal, freebsd]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: in, merge-multiple: true }
+      - name: Checksums
+        run: cd in && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Create or update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          cat > notes.md <<'EOF'
+          WinZsh: zsh 5.9 with the syntax and defaults of macOS `/bin/zsh`, as single self-contained executables.
+
+          | File | Runs on |
+          |---|---|
+          | `zsh-linux-<arch>` | any Linux distribution (fully static, musl): x86_64, aarch64, i686, armv7, riscv64, ppc64le, s390x |
+          | `zsh-macos-universal` | macOS 11 or later, Apple silicon and Intel |
+          | `zsh-freebsd-x86_64` | FreeBSD x86_64 (static) |
+          | `winzsh-<platform>.tar.gz` | the same binary plus the function library (completion, `run-help`, …) and macOS-default `zshrc`/`zprofile`; unpack anywhere |
+
+          The bare binary is the complete shell. Unpack the tarball as well if you use completion (`compinit`) or other autoloaded functions.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" in/* --clobber
+          else
+            gh release create "$TAG" in/* --title "WinZsh $TAG" --notes-file notes.md --target "$GITHUB_SHA"
+          fi

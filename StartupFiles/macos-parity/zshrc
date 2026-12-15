@@ -11,7 +11,8 @@ if zmodload zsh/langinfo 2>/dev/null &&[[ ${langinfo[CODESET]:u} == UTF(-|)8 ]];
 fi
 
 # macOS disables the "log" builtin so that "log" runs the log(1) command.
-disable log
+# (A static build may not have registered it yet; the outcome is the same.)
+disable log 2>/dev/null
 
 # Command history, with the macOS sizes.
 HISTFILE=${ZDOTDIR:-$HOME}/.zsh_history

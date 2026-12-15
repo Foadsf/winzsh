@@ -67,6 +67,124 @@ restrict_zshenv_source(void)
 #define restrict_zshenv_source() 0
 #endif
 
+/*
+ * Relocatable installs.  A portable WinZsh binary may be unpacked
+ * anywhere, e.g. ~/winzsh/bin/zsh with ~/winzsh/share/zsh/<version>/functions
+ * and ~/winzsh/etc/zshrc beside it.  When the paths compiled in at configure
+ * time do not exist, look for the same files relative to the binary.
+ * Installs at the configured paths behave exactly as before.
+ */
+#if defined(__APPLE__)
+# include <mach-o/dyld.h>
+#elif defined(__FreeBSD__) || defined(__DragonFly__)
+# include <sys/sysctl.h>
+#endif
+
+#define WINZSH_PATHBUF 4096
+
+/* Directory holding the running zsh binary, or NULL if unknown. */
+static char *
+winzsh_exe_dir(void)
+{
+    static char *exedir;
+    static int looked;
+    char buf[WINZSH_PATHBUF + 1], *real, *slash;
+    int ok = 0;
+
+    if (looked)
+	return exedir;
+    looked = 1;
+#if defined(__COSMOPOLITAN__)
+    {
+	const char *p = GetProgramExecutableName();
+	if (p && *p && strlen(p) < sizeof(buf)) {
+	    strcpy(buf, p);
+	    ok = 1;
+	}
+    }
+#elif defined(__APPLE__)
+    {
+	uint32_t size = sizeof(buf);
+	ok = (_NSGetExecutablePath(buf, &size) == 0);
+    }
+#elif defined(__FreeBSD__) || defined(__DragonFly__)
+    {
+	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
+	size_t size = sizeof(buf);
+	ok = (sysctl(mib, 4, buf, &size, NULL, 0) == 0);
+    }
+#else
+    {
+	ssize_t n = readlink("/proc/self/exe", buf, WINZSH_PATHBUF);
+	if (n > 0) {
+	    buf[n] = '\0';
+	    ok = 1;
+	}
+    }
+#endif
+    if (!ok) {
+	if (!argzero || !strchr(argzero, '/') ||
+	    strlen(argzero) >= sizeof(buf))
+	    return NULL;
+	strcpy(buf, argzero);
+    }
+    if (!(real = realpath(buf, NULL)))
+	return NULL;
+    if ((slash = strrchr(real, '/')))
+	*slash = '\0';
+    exedir = ztrdup(*real ? real : "/");
+    free(real);
+    return exedir;
+}
+
+/*
+ * Path of a global startup file: the configured one if it exists,
+ * otherwise <bindir>/../etc/<name> if that exists.
+ */
+
+/**/
+mod_export char *
+winzsh_global_rc(char *compiled)
+{
+    char *dir, *name, *alt;
+
+    if (!access(compiled, F_OK) || !(dir = winzsh_exe_dir()))
+	return compiled;
+    name = strrchr(compiled, '/');
+    alt = tricat(dir, "/../etc/", name ? name + 1 : compiled);
+    if (!access(alt, R_OK))
+	return alt;
+    zsfree(alt);
+    return compiled;
+}
+
+#ifdef FPATH_DIR
+/* Point fpath at <bindir>/../share/zsh/<version>/functions if needed. */
+static void
+winzsh_relocate_fpath(void)
+{
+    struct stat st;
+    char *dir, *alt, **p;
+    size_t len = strlen(FPATH_DIR);
+
+    if (!stat(FPATH_DIR, &st) || !(dir = winzsh_exe_dir()))
+	return;
+    alt = tricat(dir, "/../share/zsh/" ZSH_VERSION, "/functions");
+    if (stat(alt, &st) || !S_ISDIR(st.st_mode)) {
+	zsfree(alt);
+	return;
+    }
+    for (p = fpath; *p; p++) {
+	if (!strncmp(*p, FPATH_DIR, len) && ((*p)[len] == '/' || !(*p)[len])) {
+	    char *nw = tricat(alt, *p + len, "");
+	    zsfree(*p);
+	    *p = nw;
+	}
+    }
+    zsfree(alt);
+}
+#endif
+
 /**/
 int noexitct = 0;
 
@@ -1068,6 +1186,9 @@ setupvals(char *cmd, char *runscript, char *zsh_name)
 #  endif
 # endif
     *fpathptr = NULL;
+# ifdef FPATH_DIR
+    winzsh_relocate_fpath();
+# endif
 #else /* FPATH_NEEDS_INIT */
     fpath    = mkarray(NULL);
 #endif /* FPATH_NEEDS_INIT */
@@ -1355,7 +1476,7 @@ run_init_scripts(void)
 	int restrict_source = restrict_zshenv_source();
 #ifdef GLOBAL_ZSHENV
 	if (!restrict_source)
-	    source(GLOBAL_ZSHENV);
+	    source(winzsh_global_rc(GLOBAL_ZSHENV));
 #endif
 
 	if (isset(RCS) && unset(PRIVILEGED))
@@ -1377,7 +1498,7 @@ run_init_scripts(void)
 	if (islogin) {
 #ifdef GLOBAL_ZPROFILE
 	    if (isset(RCS) && isset(GLOBALRCS))
-		    source(GLOBAL_ZPROFILE);
+		    source(winzsh_global_rc(GLOBAL_ZPROFILE));
 #endif
 	    if (isset(RCS) && unset(PRIVILEGED))
 		sourcehome(".zprofile");
@@ -1385,7 +1506,7 @@ run_init_scripts(void)
 	if (interact) {
 #ifdef GLOBAL_ZSHRC
 	    if (isset(RCS) && isset(GLOBALRCS))
-		source(GLOBAL_ZSHRC);
+		source(winzsh_global_rc(GLOBAL_ZSHRC));
 #endif
 	    if (isset(RCS) && unset(PRIVILEGED))
 		sourcehome(".zshrc");
@@ -1393,7 +1514,7 @@ run_init_scripts(void)
 	if (islogin) {
 #ifdef GLOBAL_ZLOGIN
 	    if (isset(RCS) && isset(GLOBALRCS))
-		source(GLOBAL_ZLOGIN);
+		source(winzsh_global_rc(GLOBAL_ZLOGIN));
 #endif
 	    if (isset(RCS) && unset(PRIVILEGED))
 		sourcehome(".zlogin");

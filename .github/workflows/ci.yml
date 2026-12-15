@@ -55,41 +55,6 @@ jobs:
           name: winzsh-${{ matrix.name }}
           path: winzsh-${{ matrix.name }}.tar.gz
 
-  windows:
-    name: windows-x86_64-msys2
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: msys2 {0}
-    env:
-      BUILDDIR: ${{ github.workspace }}/build
-      PREFIX: /usr
-      ETCDIR: /etc
-    steps:
-      - uses: actions/checkout@v4
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: MSYS
-          update: true
-          install: gcc make autoconf ncurses-devel libiconv-devel tar zip
-      - name: Configure
-        run: sh Scripts/build.sh configure
-      - name: Build
-        run: sh Scripts/build.sh build && ./build/Src/zsh.exe --version
-      - name: macOS parity tests
-        run: cd build && make check TESTNUM=M
-      - name: Full test suite
-        # Some upstream tests depend on POSIX features the Windows runtime
-        # only emulates; results are reported but do not block the build.
-        continue-on-error: true
-        run: sh Scripts/build.sh check
-      - name: Package portable zip
-        run: sh Scripts/package-windows.sh dist winzsh-windows-x86_64.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: winzsh-windows-x86_64
-          path: winzsh-windows-x86_64.zip
-
   freebsd:
     name: freebsd-x86_64
     runs-on: ubuntu-24.04
