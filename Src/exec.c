@@ -30,6 +30,18 @@
 #include "zsh.mdh"
 #include "exec.pro"
 
+/*
+ * zsh normally execs the last command of a script or -c string without
+ * forking.  Cosmopolitan emulates that exec on Windows by spawning and
+ * waiting, and the exit status comes back mangled, so fork there instead.
+ */
+#ifdef __COSMOPOLITAN__
+# include <cosmo.h>
+# define WINZSH_FORK_LAST IsWindows()
+#else
+# define WINZSH_FORK_LAST 0
+#endif
+
 /* Flags for last argument of addvars */
 
 enum {
@@ -3570,7 +3582,7 @@ execcmd_exec(Estate state, Execcmd_params eparams,
     if (!forked) {
 	if (!do_exec &&
 	    (((is_builtin || is_shfunc) && output) ||
-	     (!is_cursh && (last1 != 1 || nsigtrapped || havefiles() ||
+	     (!is_cursh && (last1 != 1 || WINZSH_FORK_LAST || nsigtrapped || havefiles() ||
 			    fdtable_flocks)))) {
 	    switch (execcmd_fork(state, how, type, varspc, &filelist,
 				 text, oautocont, close_if_forked)) {
