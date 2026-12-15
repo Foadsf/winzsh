@@ -54,6 +54,11 @@ fi
 
 # Default prompt: user@host cwd %
 PS1="%n@%m %1~ %# "
+# On Windows the POSIX runtime names domain accounts DOMAIN+user; show the
+# short name, as macOS does.
+if [[ $OSTYPE == (cygwin|msys)* && $USERNAME == *+* ]]; then
+    PS1="${USERNAME#*+}@%m %1~ %# "
+fi
 
 # Per-terminal extras, as macOS does for Terminal.app (zshrc_Apple_Terminal).
 () {

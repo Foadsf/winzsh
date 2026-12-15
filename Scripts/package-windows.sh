@@ -76,7 +76,14 @@ group: files db
 db_home: windows
 db_shell: /usr/bin/zsh
 EOF
-mkdir -p "$root/tmp"
+mkdir -p "$root/tmp" "$root/Users"
+
+# Mount table: drives as /c, /d, ... (not /cygdrive/c), and the Windows
+# profile folder as /Users, so HOME is /Users/<name> as on macOS.
+cat >"$root/etc/fstab" <<'EOF'
+none / cygdrive binary,posix=0,noacl,user 0 0
+C:/Users /Users ntfs binary,posix=0,noacl 0 0
+EOF
 
 # Login shells put the bundled tools first through the macOS path_helper
 # rules in etc/zprofile; Windows' own PATH follows (MSYS2_PATH_TYPE=inherit).

@@ -2331,8 +2331,7 @@ if test x$signals_style = xPOSIX_SIGNALS; then
 #include <signal.h>
 #include <unistd.h>
 int child=0;
-void handler(sig)
-    int sig;
+void handler(int sig)
 {if(sig==SIGCHLD) child=1;}
 int main() {
     struct sigaction act;
