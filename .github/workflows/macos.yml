@@ -62,8 +62,10 @@ jobs:
       - name: Merge arm64 and x86_64 with lipo
         run: |
           mkdir -p dist
+          chmod +x in/zsh-macos-*   # artifacts do not keep file modes
           lipo -create in/zsh-macos-arm64 in/zsh-macos-x86_64 -output dist/zsh-macos-universal
           lipo -info dist/zsh-macos-universal
+          chmod +x dist/zsh-macos-universal
           mkdir t && tar -xzf in/winzsh-macos-arm64.tar.gz -C t
           cp dist/zsh-macos-universal t/winzsh/bin/zsh
           tar -czf dist/winzsh-macos-universal.tar.gz -C t winzsh
