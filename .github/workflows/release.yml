@@ -124,8 +124,16 @@ jobs:
           name: freebsd-x86_64
           path: dist/*
 
+  windows:
+    # Self-contained folder: zsh.exe + runtime DLLs + userland + functions.
+    uses: ./.github/workflows/windows.yml
+
+  ape:
+    # One Cosmopolitan file for every OS and CPU, Windows included.
+    uses: ./.github/workflows/ape.yml
+
   publish:
-    needs: [linux, macos-universal, freebsd]
+    needs: [linux, macos-universal, freebsd, windows, ape]
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -133,7 +141,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: in, merge-multiple: true }
       - name: Checksums
-        run: cd in && sha256sum * > SHA256SUMS && cat SHA256SUMS
+        run: |
+          # The same Cosmopolitan file, named for Windows convenience.
+          cp in/zsh.com in/zsh.exe
+          cd in && sha256sum * > SHA256SUMS && cat SHA256SUMS
       - name: Create or update release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -144,12 +155,14 @@ jobs:
 
           | File | Runs on |
           |---|---|
+          | `zsh.com` (= `zsh.exe`) | one Cosmopolitan file for Linux, macOS, Windows, FreeBSD, OpenBSD and NetBSD on x86_64 and arm64; function library and macOS-default `zshrc`/`zprofile` inside |
+          | `winzsh-windows-x86_64.zip` | Windows folder: `usr\bin\zsh.exe` with its runtime DLLs, a small userland (`ls`, `grep`, `sed`, `awk`, `less`, …), functions and macOS defaults; HOME is `/Users/<name>` |
           | `zsh-linux-<arch>` | any Linux distribution (fully static, musl): x86_64, aarch64, i686, armv7, riscv64, ppc64le, s390x |
           | `zsh-macos-universal` | macOS 11 or later, Apple silicon and Intel |
           | `zsh-freebsd-x86_64` | FreeBSD x86_64 (static) |
-          | `winzsh-<platform>.tar.gz` | the same binary plus the function library (completion, `run-help`, …) and macOS-default `zshrc`/`zprofile`; unpack anywhere |
+          | `winzsh-<platform>.tar.gz` | the platform binary plus the function library and macOS-default `zshrc`/`zprofile`; unpack anywhere |
 
-          The bare binary is the complete shell. Unpack the tarball as well if you use completion (`compinit`) or other autoloaded functions.
+          Each bare binary is the complete shell. For completion (`compinit`) and other autoloaded functions, use `zsh.com`, or unpack the tarball/zip.
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" in/* --clobber
