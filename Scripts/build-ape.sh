@@ -43,6 +43,9 @@ if [ ! -f "$sysroot/lib/libncursesw.a" ]; then
         curl -fsSL "https://ftp.gnu.org/gnu/ncurses/ncurses-$NCURSES_VER.tar.gz" | tar xz
     (
         cd "ncurses-$NCURSES_VER"
+        # GCC 16 defaults to C23 and rejects implicit declarations; cosmo's
+        # <wchar.h> declares wcwidth() only with _GNU_SOURCE.
+        CFLAGS="-Os -std=gnu17" CPPFLAGS="-D_GNU_SOURCE" \
         ./configure --prefix="$sysroot" --host=x86_64-linux-gnu \
             --with-build-cc=gcc \
             --without-shared --with-normal --without-debug \
@@ -61,7 +64,8 @@ fi
 # mapfile, no prctl and no setres[ug]id; the network modules need headers
 # it lacks.
 export BUILDDIR=$work/zsh PREFIX=/usr/local ETCDIR=/etc STATIC=1
-export CPPFLAGS="-I$sysroot/include -I$sysroot/include/ncursesw"
+export CFLAGS="-Os -std=gnu17"
+export CPPFLAGS="-D_GNU_SOURCE -I$sysroot/include -I$sysroot/include/ncursesw"
 export LDFLAGS="-L$sysroot/lib"
 export CONFIGURE_EXTRA="--with-term-lib=tinfow ac_cv_func_mmap=no ac_cv_func_prctl=no ac_cv_func_setresuid=no ac_cv_func_setresgid=no"
 sh "$srcdir/Scripts/build.sh" configure
