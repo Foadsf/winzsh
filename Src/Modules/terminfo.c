@@ -181,6 +181,8 @@ scanterminfo(UNUSED(HashTable ht), ScanFunc func, int flags)
     char **capname, *tistr;
 
 #ifndef HAVE_BOOLNAMES
+# undef boolnames	/* may be a curses accessor macro */
+# define boolnames zsh_boolnames
     static char *boolnames[] = {
 	"bw", "am", "bce", "ccc", "xhp", "xhpa", "cpix", "crxm", "xt", "xenl",
 	"eo", "gn", "hc", "chts", "km", "daisy", "hs", "hls", "in", "lpix",
@@ -189,6 +191,8 @@ scanterminfo(UNUSED(HashTable ht), ScanFunc func, int flags)
 #endif
     
 #ifndef HAVE_NUMNAMES
+# undef numnames	/* may be a curses accessor macro */
+# define numnames zsh_numnames
     static char *numnames[] = {
 	"cols", "it", "lh", "lw", "lines", "lm", "xmc", "ma", "colors",
 	"pairs", "wnum", "ncv", "nlab", "pb", "vt", "wsl", "bitwin",
@@ -198,6 +202,8 @@ scanterminfo(UNUSED(HashTable ht), ScanFunc func, int flags)
 #endif
 
 #ifndef HAVE_STRNAMES
+# undef strnames	/* may be a curses accessor macro */
+# define strnames zsh_strnames
     static char *strnames[] = {
 	"acsc", "cbt", "bel", "cr", "cpi", "lpi", "chr", "cvr", "csr", "rmp",
 	"tbc", "mgc", "clear", "el1", "el", "ed", "hpa", "cmdch", "cwin",

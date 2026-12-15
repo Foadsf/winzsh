@@ -44,8 +44,10 @@
 #ifndef HAVE_BOOLCODES
 /*
  * Use our own name: curses headers on some systems (musl, Cosmopolitan)
- * declare boolcodes even when configure found no usable library table.
+ * declare boolcodes, or define it as an accessor macro, even when
+ * configure found no usable library table.
  */
+#undef boolcodes
 #define boolcodes zsh_boolcodes
 static char *boolcodes[] = {
     "bw", "am", "ut", "cc", "xs", "YA", "YF", "YB", "xt", "xn", "eo",
@@ -209,6 +211,8 @@ scantermcap(UNUSED(HashTable ht), ScanFunc func, int flags)
     char **capcode, *tcstr, buf[2048], *u;
 
 #ifndef HAVE_NUMCODES
+# undef numcodes	/* may be a curses accessor macro: see boolcodes */
+# define numcodes zsh_numcodes
     static char *numcodes[] = {
 	"co", "it", "lh", "lw", "li", "lm", "sg", "ma", "Co", "pa", "MW",
 	"NC", "Nl", "pb", "vt", "ws", "Yo", "Yp", "Ya", "BT", "Yc", "Yb",
