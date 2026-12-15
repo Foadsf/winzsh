@@ -63,6 +63,7 @@ if [ ! -f "$sysroot/lib/libncursesw.a" ]; then
             --without-dlsym --disable-stripping --disable-termcap \
             --enable-widec --enable-ext-colors --with-termlib \
             --with-default-terminfo-dir=/usr/share/terminfo \
+            cf_cv_utf8_lib=no \
             --with-fallbacks=xterm,xterm-256color,xterm-color,ms-terminal,screen,screen-256color,tmux-256color,linux,vt100,vt220,ansi,dumb
         make -j"$(nproc)" libs
         make install.libs install.includes
