@@ -1,0 +1,54 @@
+name: windows
+
+# Self-contained WinZsh folder for Windows (MSYS2 runtime), tested from
+# plain PowerShell with no MSYS2 on PATH.  Called by the release workflow.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    paths: ['Scripts/package-windows.sh', '.github/workflows/windows.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: windows-x86_64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          update: true
+          install: gcc make autoconf ncurses-devel libiconv-devel zip
+      - name: Build and package
+        shell: msys2 {0}
+        run: |
+          export BUILDDIR=$(pwd)/build-windows
+          sh Scripts/package-windows.sh windows-x86_64 dist || {
+            echo '--- config.status context'; sed -n '510,530p' build-windows/config.status
+            echo '--- config.log tail'; tail -40 build-windows/config.log
+            exit 1; }
+      - name: macOS parity tests
+        shell: msys2 {0}
+        run: |
+          ws=$(cygpath -u "$GITHUB_WORKSPACE")
+          cd build-windows && mkdir -p Test && cd Test
+          ZTST_srcdir=$ws/Test ../Src/zsh.exe +Z -f $ws/Test/ztst.zsh $ws/Test/M01macosparity.ztst
+      - name: Run the unpacked folder from PowerShell without MSYS2
+        shell: pwsh
+        run: |
+          $t = Join-Path $env:RUNNER_TEMP 'wz'
+          Expand-Archive dist/winzsh-windows-x86_64.zip $t
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:TERM = 'xterm-256color'
+          $zsh = Join-Path $t 'winzsh\usr\bin\zsh.exe'
+          & $zsh --version
+          & $zsh -lic 'print -r -- "rc:[$PS1] $HISTSIZE home:$HOME"; autoload -Uz compinit && compinit -D -d /dev/null && print compinit-ok; cmd.exe /c ver'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: dist/*

@@ -48,6 +48,7 @@ step_configure() {
         static_args=--disable-dynamic
         case $(uname -s) in
             Darwin) ;;  # Apple supports no static libSystem; ncurses is part of macOS
+            MSYS*|MINGW*|CYGWIN*) ;;  # the POSIX runtime is always a DLL
             *) LDFLAGS="${LDFLAGS:-} -static"; export LDFLAGS ;;
         esac
     fi
