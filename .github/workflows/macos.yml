@@ -54,7 +54,8 @@ jobs:
   universal:
     name: macos-universal
     needs: build
-    runs-on: macos-15
+    # lipo works on either CPU; the arm64 runners kept cancelling this job.
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/download-artifact@v4
