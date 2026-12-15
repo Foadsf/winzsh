@@ -74,7 +74,9 @@ restrict_zshenv_source(void)
  * time do not exist, look for the same files relative to the binary.
  * Installs at the configured paths behave exactly as before.
  */
-#if defined(__APPLE__)
+#if defined(__COSMOPOLITAN__)
+# include <cosmo.h>
+#elif defined(__APPLE__)
 # include <mach-o/dyld.h>
 #elif defined(__FreeBSD__) || defined(__DragonFly__)
 # include <sys/sysctl.h>
@@ -138,23 +140,51 @@ winzsh_exe_dir(void)
 }
 
 /*
+ * Install roots to search, in order: <bindir>/.. and, for a Cosmopolitan
+ * single-file build, /zip (files stored inside the executable).
+ */
+static char *
+winzsh_root(int i)
+{
+    char *dir;
+
+    switch (i) {
+    case 0:
+	return (dir = winzsh_exe_dir()) ? tricat(dir, "/..", "") : NULL;
+#ifdef __COSMOPOLITAN__
+    case 1:
+	return ztrdup("/zip");
+#endif
+    default:
+	return NULL;
+    }
+}
+#define WINZSH_NROOTS 2
+
+/*
  * Path of a global startup file: the configured one if it exists,
- * otherwise <bindir>/../etc/<name> if that exists.
+ * otherwise <root>/etc/<name> for the first root where that exists.
  */
 
 /**/
 mod_export char *
 winzsh_global_rc(char *compiled)
 {
-    char *dir, *name, *alt;
+    char *root, *name, *alt;
+    int i;
 
-    if (!access(compiled, F_OK) || !(dir = winzsh_exe_dir()))
+    if (!access(compiled, F_OK))
 	return compiled;
     name = strrchr(compiled, '/');
-    alt = tricat(dir, "/../etc/", name ? name + 1 : compiled);
-    if (!access(alt, R_OK))
-	return alt;
-    zsfree(alt);
+    for (i = 0; i < WINZSH_NROOTS; i++) {
+	if (!(root = winzsh_root(i)))
+	    continue;
+	alt = tricat(root, "/etc/", name ? name + 1 : compiled);
+	zsfree(root);
+	if (!access(alt, R_OK))
+	    return alt;
+	zsfree(alt);
+    }
     return compiled;
 }
 
@@ -164,16 +194,24 @@ static void
 winzsh_relocate_fpath(void)
 {
     struct stat st;
-    char *dir, *alt, **p;
+    char *root, *alt = NULL, **p;
     size_t len = strlen(FPATH_DIR);
+    int i;
 
-    if (!stat(FPATH_DIR, &st) || !(dir = winzsh_exe_dir()))
+    if (!stat(FPATH_DIR, &st))
 	return;
-    alt = tricat(dir, "/../share/zsh/" ZSH_VERSION, "/functions");
-    if (stat(alt, &st) || !S_ISDIR(st.st_mode)) {
-	zsfree(alt);
-	return;
+    for (i = 0; i < WINZSH_NROOTS && !alt; i++) {
+	if (!(root = winzsh_root(i)))
+	    continue;
+	alt = tricat(root, "/share/zsh/" ZSH_VERSION, "/functions");
+	zsfree(root);
+	if (stat(alt, &st) || !S_ISDIR(st.st_mode)) {
+	    zsfree(alt);
+	    alt = NULL;
+	}
     }
+    if (!alt)
+	return;
     for (p = fpath; *p; p++) {
 	if (!strncmp(*p, FPATH_DIR, len) && ((*p)[len] == '/' || !(*p)[len])) {
 	    char *nw = tricat(alt, *p + len, "");

@@ -557,6 +557,14 @@ int	setresgid(gid_t, gid_t, gid_t);
 # endif
 #endif
 
+/* Size of the shell's resource-limit arrays.  Under Cosmopolitan
+ * RLIM_NLIMITS is a run-time value (it differs per host OS). */
+#ifdef __COSMOPOLITAN__
+# define ZSH_RLIM_ARRAY 64
+#else
+# define ZSH_RLIM_ARRAY RLIM_NLIMITS
+#endif
+
 /* we use the SVR4 constant instead of the BSD one */
 #if !defined(RLIMIT_NOFILE) && defined(RLIMIT_OFILE)
 # define RLIMIT_NOFILE RLIMIT_OFILE

@@ -267,7 +267,7 @@ parse_string(char *s, int reset_lineno)
 /* the resource limits for the shell and its children */
 
 /**/
-mod_export struct rlimit current_limits[RLIM_NLIMITS], limits[RLIM_NLIMITS];
+mod_export struct rlimit current_limits[ZSH_RLIM_ARRAY], limits[ZSH_RLIM_ARRAY];
 
 /**/
 mod_export int

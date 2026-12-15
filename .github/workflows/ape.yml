@@ -1,0 +1,77 @@
+name: ape
+
+# One Cosmopolitan executable (zsh.com) for every OS and CPU, built on
+# Linux and then run on Linux, macOS and Windows, x86_64 and arm64.
+# Called by the release workflow.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    paths: ['Scripts/build-ape.sh', '.github/workflows/ape.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build zsh.com
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y autoconf zip unzip
+      - name: Build
+        run: sh Scripts/build-ape.sh dist
+      - name: Register the APE loader (avoids binfmt clashes)
+        run: |
+          sudo cp build-ape/cosmocc/bin/ape-x86_64.elf /usr/bin/ape
+          sudo sh -c "echo ':APE:M::MZqFpD::/usr/bin/ape:' >/proc/sys/fs/binfmt_misc/register" || true
+      - name: macOS parity tests with zsh.com
+        run: |
+          mkdir -p t && cd t
+          ZTST_srcdir=$GITHUB_WORKSPACE/Test ZTST_verbose=2 timeout 600 \
+            ../dist/zsh.com +Z -f $GITHUB_WORKSPACE/Test/ztst.zsh $GITHUB_WORKSPACE/Test/M01macosparity.ztst
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ape
+          path: dist/zsh.com
+
+  run:
+    name: run on ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-latest, windows-11-arm]
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: ape }
+      - name: POSIX hosts
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          chmod +x zsh.com
+          ./zsh.com --version </dev/null
+          ./zsh.com -fc 'autoload -Uz compinit && compinit -u -D && print compinit-ok
+            print $(print cmdsub); { print pipe } | read x; print $x; (print subshell)
+            typeset -fx f >/dev/null 2>&1; print typeset-fx-rc=$?; uname -sm' </dev/null
+          HOME=$(mktemp -d) TERM=xterm-256color ./zsh.com -ic 'print -r -- "rc:[$PS1] $HISTSIZE"' </dev/null
+      - name: Windows hosts (as zsh.exe)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Copy-Item zsh.com zsh.exe
+          .\zsh.exe --version
+          .\zsh.exe -fc 'autoload -Uz compinit && compinit -u -D && print compinit-ok; print $(print cmdsub); { print pipe } | read x; print $x; (print subshell); cmd.exe /c ver'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:HOME = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'h')).FullName
+          $env:TERM = 'xterm-256color'
+          .\zsh.exe -ic 'print -r -- "rc:[$PS1] $HISTSIZE"'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
