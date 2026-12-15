@@ -74,6 +74,13 @@ if [ ! -f "$sysroot/lib/libncursesw.a" ]; then
             --with-fallbacks=xterm,xterm-256color,xterm-color,ms-terminal,screen,screen-256color,tmux-256color,linux,vt100,vt220,ansi,dumb
         make -j"$(nproc)" CC="$work/cc-compat" libs
         make CC="$work/cc-compat" install.libs install.includes
+        # cosmocc builds "fat": each archive has an arm64 twin in .aarch64/,
+        # which ncurses' install does not copy.  The linker needs both.
+        if [ -d lib/.aarch64 ]; then
+            mkdir -p "$sysroot/lib/.aarch64"
+            cp lib/.aarch64/*.a "$sysroot/lib/.aarch64/"
+        fi
+        ls -la "$sysroot/lib" "$sysroot/lib/.aarch64" 2>&1 || true
     )
 fi
 

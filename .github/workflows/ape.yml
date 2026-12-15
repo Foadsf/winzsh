@@ -26,7 +26,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y autoconf zip unzip
       - name: Build
-        run: sh Scripts/build-ape.sh dist
+        run: |
+          sh Scripts/build-ape.sh dist || { echo '--- config.log (term lib)'; grep -n -A12 'checking for library containing tigetstr\|checking for tgetent in' build-ape/zsh/config.log | head -80; ls -la build-ape/sysroot/lib build-ape/sysroot/lib/.aarch64 2>&1; exit 1; }
       - name: Register the APE loader (avoids binfmt clashes)
         run: |
           sudo cp build-ape/cosmocc/bin/ape-x86_64.elf /usr/bin/ape
