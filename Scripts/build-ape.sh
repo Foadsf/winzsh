@@ -37,13 +37,20 @@ export PATH CC=cosmocc CXX=cosmoc++ AR=cosmoar RANLIB=true
 cosmocc --version | head -1
 
 # Prototypes cosmo's libc implements but its headers do not declare in a
-# plain feature-macro build; GCC 14+ rejects implicit declarations.
+# plain feature-macro build; GCC 14+ rejects implicit declarations.  The
+# header is added at compile time only (through the cc-compat wrapper):
+# during configure it would clash with autoconf's own test prototypes.
 cat >"$work/cosmo-compat.h" <<'EOF'
 #include <stddef.h>
 #include <wchar.h>
 int wcwidth(wchar_t);
 int wcswidth(const wchar_t *, size_t);
 EOF
+cat >"$work/cc-compat" <<EOF
+#!/bin/sh
+exec cosmocc -include "$work/cosmo-compat.h" "\$@"
+EOF
+chmod +x "$work/cc-compat"
 
 # ncurses, static, wide-character, with built-in terminal descriptions so a
 # host without a terminfo database (Windows) still works.
@@ -54,7 +61,7 @@ if [ ! -f "$sysroot/lib/libncursesw.a" ]; then
         cd "ncurses-$NCURSES_VER"
         # GCC 16 defaults to C23 and rejects implicit declarations; cosmo's
         # <wchar.h> declares wcwidth() only with _GNU_SOURCE.
-        CFLAGS="-Os -std=gnu17" CPPFLAGS="-D_GNU_SOURCE -include $work/cosmo-compat.h" \
+        CFLAGS="-Os -std=gnu17" CPPFLAGS="-D_GNU_SOURCE" \
         ./configure --prefix="$sysroot" --host=x86_64-linux-gnu \
             --with-build-cc=gcc \
             --without-shared --with-normal --without-debug \
@@ -65,8 +72,8 @@ if [ ! -f "$sysroot/lib/libncursesw.a" ]; then
             --with-default-terminfo-dir=/usr/share/terminfo \
             cf_cv_utf8_lib=no \
             --with-fallbacks=xterm,xterm-256color,xterm-color,ms-terminal,screen,screen-256color,tmux-256color,linux,vt100,vt220,ansi,dumb
-        make -j"$(nproc)" libs
-        make install.libs install.includes
+        make -j"$(nproc)" CC="$work/cc-compat" libs
+        make CC="$work/cc-compat" install.libs install.includes
     )
 fi
 
@@ -75,15 +82,14 @@ fi
 # it lacks.
 export BUILDDIR=$work/zsh PREFIX=/usr/local ETCDIR=/etc STATIC=1
 export CFLAGS="-Os -std=gnu17"
-export CPPFLAGS="-D_GNU_SOURCE -include $work/cosmo-compat.h -I$sysroot/include -I$sysroot/include/ncursesw"
+export CPPFLAGS="-D_GNU_SOURCE -I$sysroot/include -I$sysroot/include/ncursesw"
 export LDFLAGS="-L$sysroot/lib"
 export CONFIGURE_EXTRA="--with-term-lib=tinfow ac_cv_func_mmap=no ac_cv_func_prctl=no ac_cv_func_setresuid=no ac_cv_func_setresgid=no"
 sh "$srcdir/Scripts/build.sh" configure
 for m in zsh/net/tcp zsh/zftp zsh/cap zsh/curses zsh/db/gdbm zsh/example; do
     sed -i "s|^\(name=$m .*\)link=[a-z]*|\1link=no|" "$BUILDDIR/config.modules"
 done
-(cd "$BUILDDIR" && make prep)
-sh "$srcdir/Scripts/build.sh" build
+(cd "$BUILDDIR" && make prep && make -j"$(nproc)" CC="$work/cc-compat")
 
 # Stage the files that go inside the executable.
 stage=$work/stage
