@@ -27,10 +27,12 @@ The original zsh-nt was zsh 3.0.8, x86 only, built with MSVC 6. Its full history
 
 ## Download
 
-[Releases](https://github.com/Foadsf/winzsh/releases) hold one self-contained executable per OS and CPU:
+[Releases](https://github.com/Foadsf/winzsh/releases) hold self-contained executables:
 
 | File | Runs on |
 |---|---|
+| `zsh.com` (same file as `zsh.exe`) | **one file for every platform**: Linux, macOS, Windows, FreeBSD, OpenBSD, NetBSD on x86_64 and arm64 ([Cosmopolitan](https://github.com/jart/cosmopolitan)). The function library and the macOS-default `zshrc`/`zprofile` are stored inside it. |
+| `winzsh-windows-x86_64.zip` | Windows 10/11 folder: `usr\bin\zsh.exe` with its runtime DLLs and a small userland (`ls`, `grep`, `sed`, `awk`, `less`, `find`, …). HOME is `/Users/<name>` and drives are `/c`, `/d`, as on macOS. Runs on arm64 through x64 emulation. |
 | `zsh-linux-<arch>` | any Linux distribution, fully static (musl): x86_64, aarch64, i686, armv7, riscv64, ppc64le, s390x |
 | `zsh-macos-universal` | macOS 11 or later, Apple silicon and Intel |
 | `zsh-freebsd-x86_64` | FreeBSD x86_64, static |
@@ -42,6 +44,10 @@ The bare binary is the complete shell. Unpack the tarball anywhere if you also w
 curl -fLO https://github.com/Foadsf/winzsh/releases/latest/download/winzsh-linux-x86_64.tar.gz
 tar -xzf winzsh-linux-x86_64.tar.gz && ./winzsh/bin/zsh -l
 ```
+
+On Windows, run `winzsh\zsh.cmd`, or start `winzsh\usr\bin\zsh.exe -l` with `CHERE_INVOKING=1` and `MSYS2_PATH_TYPE=inherit` (to keep the Windows PATH after the bundled tools). As in Git Bash, the runtime rewrites arguments that look like POSIX paths when it starts a Windows program, so write `cmd //c dir` instead of `cmd /c dir`.
+
+The full upstream test suite passes everywhere except two tests that also fail with zsh 5.9 on macOS itself (`>&-` with BSD stdio, and xtrace quoting of a multibyte function name). They are kept, so that WinZsh behaves the way `/bin/zsh` on a Mac does; see `Scripts/check-known.sh`.
 
 ## Build
 
@@ -61,9 +67,10 @@ sudo sh Scripts/build.sh install
 | Linux | x86_64, aarch64, i686, armv7, riscv64, ppc64le, s390x (big-endian) | static release binaries; full test suite in CI on x86_64 and arm64 |
 | macOS | arm64, x86_64 (universal binary) | release binary; full test suite in CI |
 | FreeBSD | x86_64 | static release binary; CI |
-| Windows 10/11 | x86_64, arm64 | **no release binary yet** |
+| Windows 10/11 | x86_64, arm64 | `zsh.com`/`zsh.exe` (single file) and the MSYS2-runtime folder zip; both tested in CI on x64 and arm64 |
+| Every platform above | x86_64, arm64 | `zsh.com`, one Cosmopolitan file, run in CI on Linux, macOS and Windows |
 
-Windows is the open item. The plan is one [Cosmopolitan](https://github.com/jart/cosmopolitan) "actually portable executable": a single file that runs natively on Windows, Linux, macOS and the BSDs on x86_64 and arm64, with no runtime DLL. The longer-term alternative is what the original zsh-nt did for zsh 3.0: forward-port the native Win32 layer in `Src/winnt` (fork emulation, signals, console) to the zsh 5.9 core.
+The original zsh-nt ported zsh 3.0 to Win32 with its own layer in `Src/winnt` (fork emulation, signals, console). That code is kept for reference; Windows support for the zsh 5.9 core now comes from Cosmopolitan and from the MSYS2 runtime instead.
 
 ## Licence
 
