@@ -36,6 +36,15 @@ PATH=$work/cosmocc/bin:$PATH
 export PATH CC=cosmocc CXX=cosmoc++ AR=cosmoar RANLIB=true
 cosmocc --version | head -1
 
+# Prototypes cosmo's libc implements but its headers do not declare in a
+# plain feature-macro build; GCC 14+ rejects implicit declarations.
+cat >"$work/cosmo-compat.h" <<'EOF'
+#include <stddef.h>
+#include <wchar.h>
+int wcwidth(wchar_t);
+int wcswidth(const wchar_t *, size_t);
+EOF
+
 # ncurses, static, wide-character, with built-in terminal descriptions so a
 # host without a terminfo database (Windows) still works.
 if [ ! -f "$sysroot/lib/libncursesw.a" ]; then
@@ -45,7 +54,7 @@ if [ ! -f "$sysroot/lib/libncursesw.a" ]; then
         cd "ncurses-$NCURSES_VER"
         # GCC 16 defaults to C23 and rejects implicit declarations; cosmo's
         # <wchar.h> declares wcwidth() only with _GNU_SOURCE.
-        CFLAGS="-Os -std=gnu17" CPPFLAGS="-D_GNU_SOURCE" \
+        CFLAGS="-Os -std=gnu17" CPPFLAGS="-D_GNU_SOURCE -include $work/cosmo-compat.h" \
         ./configure --prefix="$sysroot" --host=x86_64-linux-gnu \
             --with-build-cc=gcc \
             --without-shared --with-normal --without-debug \
@@ -65,7 +74,7 @@ fi
 # it lacks.
 export BUILDDIR=$work/zsh PREFIX=/usr/local ETCDIR=/etc STATIC=1
 export CFLAGS="-Os -std=gnu17"
-export CPPFLAGS="-D_GNU_SOURCE -I$sysroot/include -I$sysroot/include/ncursesw"
+export CPPFLAGS="-D_GNU_SOURCE -include $work/cosmo-compat.h -I$sysroot/include -I$sysroot/include/ncursesw"
 export LDFLAGS="-L$sysroot/lib"
 export CONFIGURE_EXTRA="--with-term-lib=tinfow ac_cv_func_mmap=no ac_cv_func_prctl=no ac_cv_func_setresuid=no ac_cv_func_setresgid=no"
 sh "$srcdir/Scripts/build.sh" configure
