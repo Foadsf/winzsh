@@ -1,0 +1,74 @@
+name: macos
+
+# Native macOS release binaries (arm64 and x86_64, merged into one universal
+# binary).  Only libSystem and libncurses, both part of every macOS, are
+# linked dynamically: Apple does not support fully static executables.
+# Called by the release workflow; can also be run on its own.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: macos-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64,  runner: macos-15 }
+          - { arch: x86_64, runner: macos-15-intel }
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      STATIC: '1'
+      BUILDDIR: ${{ github.workspace }}/build-portable
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install autoconf
+      - name: Configure and build
+        timeout-minutes: 25
+        run: sh Scripts/build.sh configure build && ./build-portable/Src/zsh --version </dev/null
+      - name: macOS parity tests
+        timeout-minutes: 10
+        run: |
+          cd build-portable && mkdir -p Test && cd Test
+          ZTST_srcdir=$GITHUB_WORKSPACE/Test ZTST_verbose=2 ../Src/zsh +Z -f $GITHUB_WORKSPACE/Test/ztst.zsh $GITHUB_WORKSPACE/Test/M01macosparity.ztst </dev/null
+      - name: Package and smoke-test
+        timeout-minutes: 15
+        run: sh -x Scripts/package-portable.sh macos-${{ matrix.arch }} dist
+      - run: otool -L dist/zsh-macos-${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: dist/*
+
+  universal:
+    name: macos-universal
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'macos-*', merge-multiple: true, path: in }
+      - name: Merge arm64 and x86_64 with lipo
+        run: |
+          mkdir -p dist
+          lipo -create in/zsh-macos-arm64 in/zsh-macos-x86_64 -output dist/zsh-macos-universal
+          lipo -info dist/zsh-macos-universal
+          mkdir t && tar -xzf in/winzsh-macos-arm64.tar.gz -C t
+          cp dist/zsh-macos-universal t/winzsh/bin/zsh
+          tar -czf dist/winzsh-macos-universal.tar.gz -C t winzsh
+          dist/zsh-macos-universal --version </dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          path: dist/*
