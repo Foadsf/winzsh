@@ -1,0 +1,8 @@
+# Check out text files with LF on every OS.  autoconf, the shell scripts and
+# the .mdd/.awk build files break with CRLF (for example a Windows checkout
+# with core.autocrlf=true makes configure write a bogus "\" config file).
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ico binary
+*.zwc binary

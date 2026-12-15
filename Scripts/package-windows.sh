@@ -32,9 +32,32 @@ bin=$root/usr/bin
 strip "$bin/zsh.exe" 2>/dev/null || true
 rm -f "$bin"/zsh-*.exe   # versioned hard-link copy; zsh.exe is enough
 
-# Every DLL that zsh.exe loads from the MSYS2 /usr/bin.
-ldd "$bin/zsh.exe" | awk '$3 ~ "^/usr/bin/" { print $3 }' | sort -u |
-    while read -r dll; do cp "$dll" "$bin/"; done
+# A minimal userland built on the same runtime, since Windows has no ls,
+# grep, sed, ...  (GNU tools: their options follow GNU, not BSD/macOS.)
+USERLAND=${USERLAND:-"
+    ls cat cp mv rm mkdir rmdir ln touch chmod pwd echo printf env date
+    head tail wc sort uniq cut tr tee basename dirname realpath readlink
+    du df stat sleep true false test expr seq yes whoami uname id
+    mktemp install md5sum sha256sum base64 dd nl paste join split comm
+    grep egrep fgrep sed awk gawk less find xargs which clear tput
+    tic infocmp diff cmp file tar gzip gunzip
+"}
+for tool in $USERLAND; do
+    if [ -x "/usr/bin/$tool.exe" ]; then
+        cp "/usr/bin/$tool.exe" "$bin/"
+    elif [ -f "/usr/bin/$tool" ]; then
+        cp "/usr/bin/$tool" "$bin/"   # shell-script wrappers (egrep, fgrep)
+    else
+        echo "package-windows.sh: no $tool in MSYS2, skipped" >&2
+    fi
+done
+[ -d /usr/share/misc ] && mkdir -p "$root/usr/share/misc" &&
+    cp /usr/share/misc/magic.mgc "$root/usr/share/misc/" 2>/dev/null || true
+
+# Every DLL that the bundled programs load from the MSYS2 /usr/bin.
+for exe in "$bin"/*.exe; do
+    ldd "$exe" | awk '$3 ~ "^/usr/bin/" { print $3 }'
+done | sort -u | while read -r dll; do cp -n "$dll" "$bin/"; done
 
 # Terminal descriptions used by Windows Terminal, ConPTY hosts, xterm.js.
 for t in x/xterm x/xterm-256color x/xterm-color c/cygwin m/ms-terminal \
@@ -54,6 +77,10 @@ db_home: windows
 db_shell: /usr/bin/zsh
 EOF
 mkdir -p "$root/tmp"
+
+# Login shells put the bundled tools first through the macOS path_helper
+# rules in etc/zprofile; Windows' own PATH follows (MSYS2_PATH_TYPE=inherit).
+printf '%s\n' /usr/bin >"$root/etc/paths"
 
 cat >"$root/zsh.cmd" <<'EOF'
 @echo off

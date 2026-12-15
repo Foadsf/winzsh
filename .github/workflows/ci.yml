@@ -8,10 +8,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   posix:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     container: ${{ matrix.container }}
     strategy:
       fail-fast: false
@@ -43,7 +48,7 @@ jobs:
       - name: Build
         run: sh Scripts/build.sh build && ./build/Src/zsh --version
       - name: macOS parity tests
-        run: cd build && make check TESTNUM=M
+        run: cd build && ZTST_verbose=2 make check TESTNUM=M
       - name: Full test suite
         run: sh Scripts/build.sh check
       - name: Package
@@ -58,6 +63,7 @@ jobs:
   freebsd:
     name: freebsd-x86_64
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: vmactions/freebsd-vm@v1
@@ -66,13 +72,14 @@ jobs:
           prepare: pkg install -y gmake autoconf ncurses
           run: |
             sh Scripts/build.sh configure build
-            cd build && gmake check TESTNUM=M && cd ..
+            cd build && ZTST_verbose=2 gmake check TESTNUM=M && cd ..
             sh Scripts/build.sh check
 
   big-endian:
     # s390x is big-endian: proves the code does not assume byte order.
     name: linux-s390x-big-endian
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: uraimo/run-on-arch-action@v3
@@ -83,4 +90,4 @@ jobs:
           run: |
             sh Scripts/build.sh configure build
             ./build/Src/zsh --version
-            cd build && make check TESTNUM=M
+            cd build && ZTST_verbose=2 make check TESTNUM=M

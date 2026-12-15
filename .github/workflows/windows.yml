@@ -12,17 +12,22 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     name: windows-x86_64
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MSYS
           update: true
-          install: gcc make autoconf ncurses-devel libiconv-devel zip
+          install: gcc make autoconf ncurses-devel libiconv-devel zip coreutils grep sed gawk less findutils which diffutils file tar gzip ncurses
       - name: Build and package
         shell: msys2 {0}
         run: |
@@ -36,7 +41,7 @@ jobs:
         run: |
           ws=$(cygpath -u "$GITHUB_WORKSPACE")
           cd build-windows && mkdir -p Test && cd Test
-          ZTST_srcdir=$ws/Test ../Src/zsh.exe +Z -f $ws/Test/ztst.zsh $ws/Test/M01macosparity.ztst
+          ZTST_srcdir=$ws/Test ZTST_verbose=2 ../Src/zsh.exe +Z -f $ws/Test/ztst.zsh $ws/Test/M01macosparity.ztst
       - name: Run the unpacked folder from PowerShell without MSYS2
         shell: pwsh
         run: |
@@ -46,7 +51,7 @@ jobs:
           $env:TERM = 'xterm-256color'
           $zsh = Join-Path $t 'winzsh\usr\bin\zsh.exe'
           & $zsh --version
-          & $zsh -lic 'print -r -- "rc:[$PS1] $HISTSIZE home:$HOME"; autoload -Uz compinit && compinit -D -d /dev/null && print compinit-ok; cmd.exe /c ver'
+          & $zsh -lic 'print -r -- "rc:[$PS1] $HISTSIZE home:$HOME"; autoload -Uz compinit && compinit -u -D && print compinit-ok; ls -la ~ | head -3; print -l $path[1,3]; cmd.exe /c ver'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:

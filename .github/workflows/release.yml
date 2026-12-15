@@ -16,6 +16,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   ALPINE: alpine:3.21
   ALPINE_PKGS: build-base autoconf ncurses-dev ncurses-static
@@ -26,6 +30,7 @@ jobs:
     # so they run on any Linux distribution of that CPU family.
     name: linux-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -47,7 +52,7 @@ jobs:
             apk add --no-cache $ALPINE_PKGS file
             BUILDDIR=/tmp/b sh Scripts/package-portable.sh linux-${{ matrix.arch }} dist
             file dist/zsh-linux-${{ matrix.arch }}
-            cd /tmp/b && mkdir -p Test && cd Test && ZTST_srcdir=/src/Test ../Src/zsh +Z -f /src/Test/ztst.zsh /src/Test/M01macosparity.ztst"
+            cd /tmp/b && mkdir -p Test && cd Test && ZTST_srcdir=/src/Test ZTST_verbose=2 ../Src/zsh +Z -f /src/Test/ztst.zsh /src/Test/M01macosparity.ztst"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
@@ -58,6 +63,7 @@ jobs:
     # dynamically; Apple does not support fully static executables.
     name: macos-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -74,7 +80,7 @@ jobs:
       - name: macOS parity tests
         run: |
           cd build-portable && mkdir -p Test && cd Test
-          ZTST_srcdir=$GITHUB_WORKSPACE/Test ../Src/zsh +Z -f $GITHUB_WORKSPACE/Test/ztst.zsh $GITHUB_WORKSPACE/Test/M01macosparity.ztst
+          ZTST_srcdir=$GITHUB_WORKSPACE/Test ZTST_verbose=2 ../Src/zsh +Z -f $GITHUB_WORKSPACE/Test/ztst.zsh $GITHUB_WORKSPACE/Test/M01macosparity.ztst
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}
@@ -84,6 +90,7 @@ jobs:
     name: macos-universal
     needs: macos
     runs-on: macos-15
+    timeout-minutes: 150
     steps:
       - uses: actions/download-artifact@v4
         with: { pattern: 'macos-*', merge-multiple: true, path: in }
@@ -104,6 +111,7 @@ jobs:
   freebsd:
     name: freebsd-x86_64
     runs-on: ubuntu-24.04
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: vmactions/freebsd-vm@v1
@@ -119,6 +127,7 @@ jobs:
   publish:
     needs: [linux, macos-universal, freebsd]
     runs-on: ubuntu-24.04
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

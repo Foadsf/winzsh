@@ -43,8 +43,8 @@ cp "$root/bin/zsh" "$out/zsh-$name"
 # Smoke test the unpacked tarball from a directory zsh was not built for.
 t=$(mktemp -d)
 tar -xzf "$out/winzsh-$name.tar.gz" -C "$t"
-"$t/winzsh/bin/zsh" --version
-"$t/winzsh/bin/zsh" -fc 'autoload -Uz compinit && compinit -D -d /dev/null && print compinit-ok'
+"$t/winzsh/bin/zsh" --version </dev/null
+"$t/winzsh/bin/zsh" -fc 'autoload -Uz compinit && compinit -u -D && print compinit-ok' </dev/null
 HOME=$t TERM=dumb "$t/winzsh/bin/zsh" -ic 'print -r -- "rc:[$PS1] $HISTSIZE"' </dev/null
 rm -rf "$t"
 ls -l "$out"
