@@ -1,4 +1,4 @@
-From fc236d2b29c91abb12287885816c78d358bd300c Mon Sep 17 00:00:00 2001
+From 3245846d0fa4706e8db4d8101c8544ee0bb12aff Mon Sep 17 00:00:00 2001
 From: "Foad S. Farimani" <f.s.farimani@gmail.com>
 Date: Wed, 16 Dec 2026 10:24:58 +0100
 Subject: [PATCH] Cygwin: run in an AppContainer
@@ -6,28 +6,47 @@ Subject: [PATCH] Cygwin: run in an AppContainer
 A process in an AppContainer may only create named pipes below
 \Device\NamedPipe\Sessions\<session>\AppContainerNamedObjects\<SID>\, and
 passes an access check only if the DACL also grants its AppContainer SID.
-Cygwin creates its pipes at the top of \Device\NamedPipe and gives its own
-objects DACLs for the user, administrators, SYSTEM and Everyone, so pipe(2),
-FIFOs, the signal pipe and the pty master control pipe all fail with
-ERROR_ACCESS_DENIED, and no Cygwin program starts in an AppContainer.
+An object outside the container's namespace with a NULL DACL cannot be
+opened at all, not even by the process that created it.  Cygwin creates
+its pipes at the top of \Device\NamedPipe, gives its own objects DACLs for
+the user, administrators, SYSTEM and Everyone, and creates its shared
+memory with a NULL DACL.  So pipe(2), FIFOs, the signal pipe and the pty
+master control pipe fail with ERROR_ACCESS_DENIED, a forked child cannot
+open the shared memory, and no Cygwin program runs in an AppContainer.
 
 Add appcontainer_sid, which returns the AppContainer SID of the process or
 NULL, and grant that SID in the DACLs built by sec_acl and _everyone_sd.
-Add fhandler_base::npfs_prefix, which returns the AppContainer's pipe
+In an AppContainer, give sec_all and sec_all_nih a DACL granting Everyone
+and the AppContainer all access instead of the NULL DACL.  Add
+fhandler_base::npfs_prefix, which returns the AppContainer's pipe
 namespace or an empty string, build every pipe name with it, and skip it
-again where a pipe name is parsed.  Outside an AppContainer nothing changes.
+again where a pipe name is parsed.  Outside an AppContainer nothing
+changes.
 ---
+ winsup/cygwin/dcrt0.cc                  |  1 +
  winsup/cygwin/dtable.cc                 |  5 ++
- winsup/cygwin/fhandler/base.cc          | 34 +++++++++++++
- winsup/cygwin/fhandler/fifo.cc          |  6 ++-
- winsup/cygwin/fhandler/pipe.cc          | 13 +++--
- winsup/cygwin/fhandler/pty.cc           | 31 ++++++-----
- winsup/cygwin/local_includes/fhandler.h |  3 ++
- winsup/cygwin/local_includes/security.h |  5 +-
- winsup/cygwin/sec/helper.cc             | 68 ++++++++++++++++++++++++-
+ winsup/cygwin/fhandler/base.cc          | 34 +++++++++
+ winsup/cygwin/fhandler/fifo.cc          |  6 +-
+ winsup/cygwin/fhandler/pipe.cc          | 13 ++--
+ winsup/cygwin/fhandler/pty.cc           | 31 ++++----
+ winsup/cygwin/local_includes/fhandler.h |  3 +
+ winsup/cygwin/local_includes/security.h |  7 +-
+ winsup/cygwin/sec/helper.cc             | 94 +++++++++++++++++++++++--
  winsup/cygwin/syscalls.cc               |  2 +-
- 9 files changed, 145 insertions(+), 22 deletions(-)
+ 10 files changed, 172 insertions(+), 24 deletions(-)
 
+diff --git a/winsup/cygwin/dcrt0.cc b/winsup/cygwin/dcrt0.cc
+index 7c8a60b..4c7cc68 100644
+--- a/winsup/cygwin/dcrt0.cc
++++ b/winsup/cygwin/dcrt0.cc
+@@ -743,6 +743,7 @@ dll_crt0_0 ()
+ 
+   NtOpenProcessToken (NtCurrentProcess (), MAXIMUM_ALLOWED, &hProcToken);
+   set_cygwin_privileges (hProcToken);
++  init_appcontainer_security ();
+ 
+   device::init ();
+   do_global_ctors (&__CTOR_LIST__, 1);
 diff --git a/winsup/cygwin/dtable.cc b/winsup/cygwin/dtable.cc
 index 206f683..ec0084b 100644
 --- a/winsup/cygwin/dtable.cc
@@ -258,7 +277,7 @@ index b7341f2..c93d011 100644
    virtual HANDLE mmap (caddr_t *addr, size_t len, int prot,
  		       int flags, off_t off);
 diff --git a/winsup/cygwin/local_includes/security.h b/winsup/cygwin/local_includes/security.h
-index b31edfe..1544b88 100644
+index b31edfe..7268a81 100644
 --- a/winsup/cygwin/local_includes/security.h
 +++ b/winsup/cygwin/local_includes/security.h
 @@ -48,7 +48,7 @@ bool check_token_membership (PSID);
@@ -270,21 +289,35 @@ index b31edfe..1544b88 100644
  #define ACL_MAXIMUM_SIZE 65532	/* Yeah, right.  64K - sizeof (DWORD). */
  #define SD_MAXIMUM_SIZE 65536
  #define NO_SID ((PSID)NULL)
-@@ -519,6 +519,9 @@ extern PSECURITY_DESCRIPTOR _recycler_sd (void *buf, bool users, bool dir);
+@@ -519,6 +519,11 @@ extern PSECURITY_DESCRIPTOR _recycler_sd (void *buf, bool users, bool dir);
  		 (users), \
  		 (dir)))
  
 +/* The AppContainer SID of this process, or NULL outside an AppContainer. */
 +extern PSID appcontainer_sid ();
++/* Give sec_all a DACL an AppContainer can use. */
++extern void init_appcontainer_security ();
 +
  extern PSECURITY_DESCRIPTOR _everyone_sd (void *buf, ACCESS_MASK access);
  #define everyone_sd(access)	(_everyone_sd (alloca (SD_MIN_SIZE), (access)))
  
 diff --git a/winsup/cygwin/sec/helper.cc b/winsup/cygwin/sec/helper.cc
-index 89090fc..7b0b097 100644
+index 89090fc..5e51635 100644
 --- a/winsup/cygwin/sec/helper.cc
 +++ b/winsup/cygwin/sec/helper.cc
-@@ -543,11 +543,58 @@ set_cygwin_privileges (HANDLE token)
+@@ -25,8 +25,9 @@ details. */
+ #include "ntdll.h"
+ #include "ldap.h"
+ 
+-/* General purpose security attribute objects for global use. */
+-static NO_COPY_RO SECURITY_DESCRIPTOR null_sdp =
++/* General purpose security attribute objects for global use.  null_sdp is
++   writable for init_appcontainer_security. */
++static NO_COPY_INIT SECURITY_DESCRIPTOR null_sdp =
+ 	{ SECURITY_DESCRIPTOR_REVISION, 0, SE_DACL_PRESENT,
+ 	  NULL, NULL, NULL, NULL };
+ SECURITY_ATTRIBUTES NO_COPY_RO sec_none =
+@@ -543,11 +544,79 @@ set_cygwin_privileges (HANDLE token)
  #endif
  }
  
@@ -335,6 +368,27 @@ index 89090fc..7b0b097 100644
 +  return sid;
 +}
 +
++/* In an AppContainer, an object outside the container's namespace with a
++   NULL DACL cannot be opened, not even by the process that created it.  So
++   there sec_all and sec_all_nih get a DACL that grants everyone and the
++   AppContainer all access instead.  Called at DLL start, before the shared
++   memory regions are created. */
++void
++init_appcontainer_security ()
++{
++  static NO_COPY BYTE acl_buf[MAX_DACL_LEN (2)] __attribute__ ((aligned (8)));
++  PSID ac_sid = appcontainer_sid ();
++  PACL acl = (PACL) acl_buf;
++
++  if (ac_sid
++      && NT_SUCCESS (RtlCreateAcl (acl, sizeof acl_buf, ACL_REVISION))
++      && NT_SUCCESS (RtlAddAccessAllowedAce (acl, ACL_REVISION, GENERIC_ALL,
++					     well_known_world_sid))
++      && NT_SUCCESS (RtlAddAccessAllowedAce (acl, ACL_REVISION, GENERIC_ALL,
++					     ac_sid)))
++    null_sdp.Dacl = acl;
++}
++
  bool
  sec_acl (PACL acl, bool original, bool admins, PSID sid1, PSID sid2, DWORD access2)
  {
@@ -344,7 +398,7 @@ index 89090fc..7b0b097 100644
    LPVOID pAce;
    cygpsid psid;
  
-@@ -580,6 +627,12 @@ sec_acl (PACL acl, bool original, bool admins, PSID sid1, PSID sid2, DWORD acces
+@@ -580,6 +649,12 @@ sec_acl (PACL acl, bool original, bool admins, PSID sid1, PSID sid2, DWORD acces
        if (!NT_SUCCESS (status))
  	debug_printf ("RtlAddAccessAllowedAce(sid2) %y", status);
      }
@@ -357,7 +411,7 @@ index 89090fc..7b0b097 100644
    if (admins)
      {
        status = RtlAddAccessAllowedAce (acl, ACL_REVISION, GENERIC_ALL,
-@@ -693,7 +746,7 @@ _everyone_sd (void *buf, ACCESS_MASK access)
+@@ -693,7 +768,7 @@ _everyone_sd (void *buf, ACCESS_MASK access)
      {
        RtlCreateSecurityDescriptor (psd, SECURITY_DESCRIPTOR_REVISION);
        PACL dacl = (PACL) (psd + 1);
@@ -366,7 +420,7 @@ index 89090fc..7b0b097 100644
        status = RtlAddAccessAllowedAce (dacl, ACL_REVISION, access,
  				       well_known_world_sid);
        if (!NT_SUCCESS (status))
-@@ -701,6 +754,17 @@ _everyone_sd (void *buf, ACCESS_MASK access)
+@@ -701,6 +776,17 @@ _everyone_sd (void *buf, ACCESS_MASK access)
  	  debug_printf ("RtlAddAccessAllowedAce: %y", status);
  	  return NULL;
  	}
