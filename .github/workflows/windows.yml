@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
   workflow_call:
   push:
-    paths: ['Scripts/package-windows.sh', '.github/workflows/windows.yml']
+    paths: ['Scripts/package-windows.sh', 'Scripts/build-msys2-runtime.sh',
+            'Scripts/msys2-runtime/**', '.github/workflows/windows.yml']
 
 permissions:
   contents: read
@@ -20,14 +21,21 @@ jobs:
   windows:
     name: windows-x86_64
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MSYS
           update: true
-          install: gcc make autoconf ncurses-devel libiconv-devel zip coreutils grep sed gawk less findutils which diffutils file tar gzip ncurses
+          install: >-
+            gcc make autoconf ncurses-devel libiconv-devel zip coreutils grep sed gawk less findutils which diffutils file tar gzip ncurses git
+            msys2-devel autotools cocom perl gettext-devel zlib-devel mingw-w64-cross-crt mingw-w64-cross-gcc mingw-w64-cross-zlib
+      - name: Build the patched MSYS2 runtime
+        shell: msys2 {0}
+        run: |
+          dll=$(sh Scripts/build-msys2-runtime.sh "$(pwd)/build-runtime" | tail -n 1)
+          echo "MSYS2_RUNTIME_DLL=$dll" >>"$GITHUB_ENV"
       - name: Build and package
         shell: msys2 {0}
         run: |
