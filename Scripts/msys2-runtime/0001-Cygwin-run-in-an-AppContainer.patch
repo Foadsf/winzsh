@@ -1,0 +1,402 @@
+From fc236d2b29c91abb12287885816c78d358bd300c Mon Sep 17 00:00:00 2001
+From: "Foad S. Farimani" <f.s.farimani@gmail.com>
+Date: Wed, 16 Dec 2026 10:24:58 +0100
+Subject: [PATCH] Cygwin: run in an AppContainer
+
+A process in an AppContainer may only create named pipes below
+\Device\NamedPipe\Sessions\<session>\AppContainerNamedObjects\<SID>\, and
+passes an access check only if the DACL also grants its AppContainer SID.
+Cygwin creates its pipes at the top of \Device\NamedPipe and gives its own
+objects DACLs for the user, administrators, SYSTEM and Everyone, so pipe(2),
+FIFOs, the signal pipe and the pty master control pipe all fail with
+ERROR_ACCESS_DENIED, and no Cygwin program starts in an AppContainer.
+
+Add appcontainer_sid, which returns the AppContainer SID of the process or
+NULL, and grant that SID in the DACLs built by sec_acl and _everyone_sd.
+Add fhandler_base::npfs_prefix, which returns the AppContainer's pipe
+namespace or an empty string, build every pipe name with it, and skip it
+again where a pipe name is parsed.  Outside an AppContainer nothing changes.
+---
+ winsup/cygwin/dtable.cc                 |  5 ++
+ winsup/cygwin/fhandler/base.cc          | 34 +++++++++++++
+ winsup/cygwin/fhandler/fifo.cc          |  6 ++-
+ winsup/cygwin/fhandler/pipe.cc          | 13 +++--
+ winsup/cygwin/fhandler/pty.cc           | 31 ++++++-----
+ winsup/cygwin/local_includes/fhandler.h |  3 ++
+ winsup/cygwin/local_includes/security.h |  5 +-
+ winsup/cygwin/sec/helper.cc             | 68 ++++++++++++++++++++++++-
+ winsup/cygwin/syscalls.cc               |  2 +-
+ 9 files changed, 145 insertions(+), 22 deletions(-)
+
+diff --git a/winsup/cygwin/dtable.cc b/winsup/cygwin/dtable.cc
+index 206f683..ec0084b 100644
+--- a/winsup/cygwin/dtable.cc
++++ b/winsup/cygwin/dtable.cc
+@@ -997,6 +997,11 @@ handle_to_fn (HANDLE h, char *posix_fn)
+       if (wcsncasecmp (w32, DEV_NAMED_PIPE, DEV_NAMED_PIPE_LEN) == 0)
+ 	{
+ 	  w32 += DEV_NAMED_PIPE_LEN;
++	  /* Skip the AppContainer namespace our pipes are created in. */
++	  PCWSTR pfx = fhandler_base::npfs_prefix ();
++	  size_t pfxlen = wcslen (pfx);
++	  if (pfxlen && wcsncasecmp (w32, pfx, pfxlen) == 0)
++	    w32 += pfxlen;
+ #ifdef __MSYS__
+ 	  if (wcsncmp (w32, L"msys-", WCLEN (L"msys-")) != 0)
+ 	    return false;
+diff --git a/winsup/cygwin/fhandler/base.cc b/winsup/cygwin/fhandler/base.cc
+index beebd71..c48f80a 100644
+--- a/winsup/cygwin/fhandler/base.cc
++++ b/winsup/cygwin/fhandler/base.cc
+@@ -1982,3 +1982,37 @@ fhandler_base::npfs_handle (HANDLE &nph)
+     nph = npfs_dirh;
+   return status;
+ }
++
++/* A process in an AppContainer may only create named pipes in its own
++   namespace below \Device\NamedPipe, that is
++   "Sessions\<session>\AppContainerNamedObjects\<AppContainer SID>\".
++   Return that prefix, including the trailing backslash, for a process in an
++   AppContainer, and an empty string otherwise.  Every pipe name is built
++   with this prefix, so pipes, FIFOs, signals and ptys keep working inside an
++   AppContainer, and names are unchanged everywhere else. */
++PCWSTR
++fhandler_base::npfs_prefix ()
++{
++  static NO_COPY SRWLOCK prefix_lock;
++  static NO_COPY WCHAR prefix[128];
++  static NO_COPY bool prefix_valid;
++
++  if (__atomic_load_n (&prefix_valid, __ATOMIC_ACQUIRE))
++    return prefix;
++  AcquireSRWLockExclusive (&prefix_lock);
++  if (!prefix_valid)
++    {
++      PSID ac_sid = appcontainer_sid ();
++      DWORD session;
++      WCHAR sidstr[128];
++
++      prefix[0] = L'\0';
++      if (ac_sid && ProcessIdToSessionId (GetCurrentProcessId (), &session))
++	__small_swprintf (prefix,
++			  L"Sessions\\%u\\AppContainerNamedObjects\\%W\\",
++			  session, cygpsid (ac_sid).string (sidstr));
++      __atomic_store_n (&prefix_valid, true, __ATOMIC_RELEASE);
++    }
++  ReleaseSRWLockExclusive (&prefix_lock);
++  return prefix;
++}
+diff --git a/winsup/cygwin/fhandler/fifo.cc b/winsup/cygwin/fhandler/fifo.cc
+index 15117db..5621520 100644
+--- a/winsup/cygwin/fhandler/fifo.cc
++++ b/winsup/cygwin/fhandler/fifo.cc
+@@ -145,12 +145,14 @@ fhandler_fifo::get_pipe_name ()
+ {
+   if (!pipe_name_buf)
+     {
+-      pipe_name.Length = CYGWIN_FIFO_PIPE_NAME_LEN * sizeof (WCHAR);
++      PCWSTR prefix = npfs_prefix ();
++      pipe_name.Length = (wcslen (prefix) + CYGWIN_FIFO_PIPE_NAME_LEN)
++			 * sizeof (WCHAR);
+       pipe_name.MaximumLength = pipe_name.Length + sizeof (WCHAR);
+       pipe_name_buf = (PWCHAR) cmalloc_abort (HEAP_STR,
+ 					      pipe_name.MaximumLength);
+       pipe_name.Buffer = pipe_name_buf;
+-      __small_swprintf (pipe_name_buf, L"%S-fifo.%08x.%016X",
++      __small_swprintf (pipe_name_buf, L"%W%S-fifo.%08x.%016X", prefix,
+ 			&cygheap->installation_key, get_dev (), get_ino ());
+     }
+   return &pipe_name;
+diff --git a/winsup/cygwin/fhandler/pipe.cc b/winsup/cygwin/fhandler/pipe.cc
+index 11ef78c..73d1668 100644
+--- a/winsup/cygwin/fhandler/pipe.cc
++++ b/winsup/cygwin/fhandler/pipe.cc
+@@ -217,7 +217,10 @@ get_mtx_name (HANDLE h, const char *io, char *name)
+   if (!NT_SUCCESS (status) || !ntfn->Name.Buffer)
+     return NULL;
+   ntfn->Name.Buffer[ntfn->Name.Length / sizeof (WCHAR)] = L'\0';
+-  WCHAR *p = wcschr (ntfn->Name.Buffer, L'-');
++  /* Skip the pipe directory and any AppContainer prefix, whose SID has
++     dashes of its own. */
++  WCHAR *p = wcsrchr (ntfn->Name.Buffer, L'\\');
++  p = wcschr (p ?: ntfn->Name.Buffer, L'-');
+   if (p == NULL)
+     return NULL;
+   if (2 != swscanf (p, L"-%u-pipe-nt-0x%x", &pid, &uniq_id))
+@@ -799,9 +802,9 @@ fhandler_pipe::close (int flag)
+ }
+ 
+ #ifdef __MSYS__
+-#define PIPE_INTRO "\\\\.\\pipe\\msys-"
++#define PIPE_INTRO "\\\\.\\pipe\\%Wmsys-"
+ #else
+-#define PIPE_INTRO "\\\\.\\pipe\\cygwin-"
++#define PIPE_INTRO "\\\\.\\pipe\\%Wcygwin-"
+ #endif
+ 
+ /* Create a pipe, and return handles to the read and write ends,
+@@ -828,6 +831,7 @@ fhandler_pipe::create (LPSECURITY_ATTRIBUTES sa_ptr, PHANDLE r, PHANDLE w,
+ 
+   char pipename[MAX_PATH];
+   size_t len = __small_sprintf (pipename, PIPE_INTRO "%S-",
++				      fhandler_base::npfs_prefix (),
+ 				      &cygheap->installation_key);
+   DWORD pipe_mode = PIPE_READMODE_BYTE | PIPE_REJECT_REMOTE_CLIENTS;
+   if (!name)
+@@ -1064,7 +1068,8 @@ nt_create (LPSECURITY_ATTRIBUTES sa_ptr, HANDLE &r, HANDLE &w, DWORD psize,
+ 
+   UNICODE_STRING pipename;
+   WCHAR pipename_buf[MAX_PATH];
+-  size_t len = __small_swprintf (pipename_buf, L"%S-%u-",
++  size_t len = __small_swprintf (pipename_buf, L"%W%S-%u-",
++				 fhandler_base::npfs_prefix (),
+ 				 &cygheap->installation_key,
+ 				 GetCurrentProcessId ());
+ 
+diff --git a/winsup/cygwin/fhandler/pty.cc b/winsup/cygwin/fhandler/pty.cc
+index 26d1776..abff80a 100644
+--- a/winsup/cygwin/fhandler/pty.cc
++++ b/winsup/cygwin/fhandler/pty.cc
+@@ -903,10 +903,11 @@ fhandler_pty_slave::open (int flags, mode_t)
+       DWORD len;
+ 
+ #ifdef __MSYS__
+-      __small_sprintf (buf, "\\\\.\\pipe\\msys-%S-pty%d-master-ctl",
++      __small_sprintf (buf, "\\\\.\\pipe\\%Wmsys-%S-pty%d-master-ctl",
+ #else
+-      __small_sprintf (buf, "\\\\.\\pipe\\cygwin-%S-pty%d-master-ctl",
++      __small_sprintf (buf, "\\\\.\\pipe\\%Wcygwin-%S-pty%d-master-ctl",
+ #endif
++		       fhandler_base::npfs_prefix (),
+ 		       &cygheap->installation_key, get_minor ());
+       termios_printf ("dup handles via master control pipe %s", buf);
+       if (!CallNamedPipe (buf, &req, sizeof req, &repl, sizeof repl,
+@@ -1171,10 +1172,11 @@ fhandler_pty_slave::reset_switch_to_nat_pipe (void)
+ 		      char pipe[MAX_PATH];
+ 		      __small_sprintf (pipe,
+ #ifdef __MSYS__
+-			       "\\\\.\\pipe\\msys-%S-pty%d-master-ctl",
++			       "\\\\.\\pipe\\%Wmsys-%S-pty%d-master-ctl",
+ #else
+-			       "\\\\.\\pipe\\cygwin-%S-pty%d-master-ctl",
++			       "\\\\.\\pipe\\%Wcygwin-%S-pty%d-master-ctl",
+ #endif
++			       fhandler_base::npfs_prefix (),
+ 			       &cygheap->installation_key, get_minor ());
+ 		      pipe_request req = { GET_HANDLES, GetCurrentProcessId () };
+ 		      pipe_reply repl;
+@@ -1656,11 +1658,13 @@ fhandler_pty_slave::tcflush (int queue)
+       char pipe[MAX_PATH];
+ #ifdef __MSYS__
+       __small_sprintf (pipe,
+-		       "\\\\.\\pipe\\msys-%S-pty%d-master-ctl",
++		       "\\\\.\\pipe\\%Wmsys-%S-pty%d-master-ctl",
++		       fhandler_base::npfs_prefix (),
+ 		       &cygheap->installation_key, get_minor ());
+ #else
+       __small_sprintf (pipe,
+-		       "\\\\.\\pipe\\cygwin-%S-pty%d-master-ctl",
++		       "\\\\.\\pipe\\%Wcygwin-%S-pty%d-master-ctl",
++		       fhandler_base::npfs_prefix (),
+ 		       &cygheap->installation_key, get_minor ());
+ #endif
+       pipe_request req = { FLUSH_INPUT, GetCurrentProcessId () };
+@@ -2119,10 +2123,11 @@ fhandler_pty_master::close (int flag)
+ 	  DWORD len;
+ 
+ #ifdef __MSYS__
+-	  __small_sprintf (buf, "\\\\.\\pipe\\msys-%S-pty%d-master-ctl",
++	  __small_sprintf (buf, "\\\\.\\pipe\\%Wmsys-%S-pty%d-master-ctl",
+ #else
+-	  __small_sprintf (buf, "\\\\.\\pipe\\cygwin-%S-pty%d-master-ctl",
++	  __small_sprintf (buf, "\\\\.\\pipe\\%Wcygwin-%S-pty%d-master-ctl",
+ #endif
++			   fhandler_base::npfs_prefix (),
+ 			   &cygheap->installation_key, get_minor ());
+ 	  acquire_output_mutex (mutex_timeout);
+ 	  if (master_ctl)
+@@ -3280,10 +3285,11 @@ fhandler_pty_master::setup ()
+   /* Create master control pipe which allows the master to duplicate
+      the pty pipe handles to processes which deserve it. */
+ #ifdef __MSYS__
+-  __small_sprintf (buf, "\\\\.\\pipe\\msys-%S-pty%d-master-ctl",
++  __small_sprintf (buf, "\\\\.\\pipe\\%Wmsys-%S-pty%d-master-ctl",
+ #else
+-  __small_sprintf (buf, "\\\\.\\pipe\\cygwin-%S-pty%d-master-ctl",
++  __small_sprintf (buf, "\\\\.\\pipe\\%Wcygwin-%S-pty%d-master-ctl",
+ #endif
++		   fhandler_base::npfs_prefix (),
+ 		   &cygheap->installation_key, unit);
+   master_ctl = CreateNamedPipe (buf, PIPE_ACCESS_DUPLEX
+ 				     | FILE_FLAG_FIRST_PIPE_INSTANCE,
+@@ -4177,10 +4183,11 @@ fhandler_pty_slave::transfer_input (tty::xfer_dir dir, HANDLE from, tty *ttyp,
+       char pipe[MAX_PATH];
+       __small_sprintf (pipe,
+ #ifdef __MSYS__
+-		       "\\\\.\\pipe\\msys-%S-pty%d-master-ctl",
++		       "\\\\.\\pipe\\%Wmsys-%S-pty%d-master-ctl",
+ #else
+-		       "\\\\.\\pipe\\cygwin-%S-pty%d-master-ctl",
++		       "\\\\.\\pipe\\%Wcygwin-%S-pty%d-master-ctl",
+ #endif
++		       fhandler_base::npfs_prefix (),
+ 		       &cygheap->installation_key, ttyp->get_minor ());
+       pipe_request req = { GET_HANDLES, GetCurrentProcessId () };
+       pipe_reply repl;
+diff --git a/winsup/cygwin/local_includes/fhandler.h b/winsup/cygwin/local_includes/fhandler.h
+index b7341f2..c93d011 100644
+--- a/winsup/cygwin/local_includes/fhandler.h
++++ b/winsup/cygwin/local_includes/fhandler.h
+@@ -422,6 +422,9 @@ public:
+   /* Get a handle to the named pipe file system directory.  Used by
+      fhandler_pipe, fhandler_fifo, and fhandler_socket_unix. */
+   static NTSTATUS npfs_handle (HANDLE &);
++  /* The prefix of every named pipe name: empty, or the AppContainer's own
++     namespace when running in one. */
++  static PCWSTR npfs_prefix ();
+ 
+   virtual HANDLE mmap (caddr_t *addr, size_t len, int prot,
+ 		       int flags, off_t off);
+diff --git a/winsup/cygwin/local_includes/security.h b/winsup/cygwin/local_includes/security.h
+index b31edfe..1544b88 100644
+--- a/winsup/cygwin/local_includes/security.h
++++ b/winsup/cygwin/local_includes/security.h
+@@ -48,7 +48,7 @@ bool check_token_membership (PSID);
+ #define MAX_DACL_LEN(n) (sizeof (ACL) \
+ 		   + (n) * (sizeof (ACCESS_ALLOWED_ACE) - sizeof (DWORD) \
+ 			    + SECURITY_MAX_SID_SIZE))
+-#define SD_MIN_SIZE (sizeof (SECURITY_DESCRIPTOR) + MAX_DACL_LEN (1))
++#define SD_MIN_SIZE (sizeof (SECURITY_DESCRIPTOR) + MAX_DACL_LEN (2))
+ #define ACL_MAXIMUM_SIZE 65532	/* Yeah, right.  64K - sizeof (DWORD). */
+ #define SD_MAXIMUM_SIZE 65536
+ #define NO_SID ((PSID)NULL)
+@@ -519,6 +519,9 @@ extern PSECURITY_DESCRIPTOR _recycler_sd (void *buf, bool users, bool dir);
+ 		 (users), \
+ 		 (dir)))
+ 
++/* The AppContainer SID of this process, or NULL outside an AppContainer. */
++extern PSID appcontainer_sid ();
++
+ extern PSECURITY_DESCRIPTOR _everyone_sd (void *buf, ACCESS_MASK access);
+ #define everyone_sd(access)	(_everyone_sd (alloca (SD_MIN_SIZE), (access)))
+ 
+diff --git a/winsup/cygwin/sec/helper.cc b/winsup/cygwin/sec/helper.cc
+index 89090fc..7b0b097 100644
+--- a/winsup/cygwin/sec/helper.cc
++++ b/winsup/cygwin/sec/helper.cc
+@@ -543,11 +543,58 @@ set_cygwin_privileges (HANDLE token)
+ #endif
+ }
+ 
++/* An AppContainer process passes an access check only if the DACL grants its
++   AppContainer SID as well, so the DACLs Cygwin builds for its own objects
++   (pipes, shared memory, events, process information) grant it too. */
++PSID
++appcontainer_sid ()
++{
++  static NO_COPY SRWLOCK sid_lock;
++  static NO_COPY BYTE sid_buf[SECURITY_MAX_SID_SIZE];
++  static NO_COPY PSID sid;
++  static NO_COPY bool sid_valid;
++
++  if (__atomic_load_n (&sid_valid, __ATOMIC_ACQUIRE))
++    return sid;
++  AcquireSRWLockExclusive (&sid_lock);
++  if (!sid_valid)
++    {
++      HANDLE tok;
++      ULONG is_ac = 0;
++      ULONG len;
++
++      if (NT_SUCCESS (NtOpenProcessToken (NtCurrentProcess (), TOKEN_QUERY,
++					  &tok)))
++	{
++	  union
++	  {
++	    TOKEN_APPCONTAINER_INFORMATION aci;
++	    BYTE buf[sizeof (TOKEN_APPCONTAINER_INFORMATION)
++		     + SECURITY_MAX_SID_SIZE];
++	  } ac;
++
++	  if (NT_SUCCESS (NtQueryInformationToken (tok, TokenIsAppContainer,
++						   &is_ac, sizeof is_ac, &len))
++	      && is_ac
++	      && NT_SUCCESS (NtQueryInformationToken (tok, TokenAppContainerSid,
++						      &ac, sizeof ac, &len))
++	      && ac.aci.TokenAppContainer
++	      && NT_SUCCESS (RtlCopySid (sizeof sid_buf, (PSID) sid_buf,
++					 ac.aci.TokenAppContainer)))
++	    sid = (PSID) sid_buf;
++	  NtClose (tok);
++	}
++      __atomic_store_n (&sid_valid, true, __ATOMIC_RELEASE);
++    }
++  ReleaseSRWLockExclusive (&sid_lock);
++  return sid;
++}
++
+ bool
+ sec_acl (PACL acl, bool original, bool admins, PSID sid1, PSID sid2, DWORD access2)
+ {
+   NTSTATUS status;
+-  size_t acl_len = MAX_DACL_LEN (5);
++  size_t acl_len = MAX_DACL_LEN (6);
+   LPVOID pAce;
+   cygpsid psid;
+ 
+@@ -580,6 +627,12 @@ sec_acl (PACL acl, bool original, bool admins, PSID sid1, PSID sid2, DWORD acces
+       if (!NT_SUCCESS (status))
+ 	debug_printf ("RtlAddAccessAllowedAce(sid2) %y", status);
+     }
++  if ((psid = appcontainer_sid ()))
++    {
++      status = RtlAddAccessAllowedAce (acl, ACL_REVISION, GENERIC_ALL, psid);
++      if (!NT_SUCCESS (status))
++	debug_printf ("RtlAddAccessAllowedAce(appcontainer) %y", status);
++    }
+   if (admins)
+     {
+       status = RtlAddAccessAllowedAce (acl, ACL_REVISION, GENERIC_ALL,
+@@ -693,7 +746,7 @@ _everyone_sd (void *buf, ACCESS_MASK access)
+     {
+       RtlCreateSecurityDescriptor (psd, SECURITY_DESCRIPTOR_REVISION);
+       PACL dacl = (PACL) (psd + 1);
+-      RtlCreateAcl (dacl, MAX_DACL_LEN (1), ACL_REVISION);
++      RtlCreateAcl (dacl, MAX_DACL_LEN (2), ACL_REVISION);
+       status = RtlAddAccessAllowedAce (dacl, ACL_REVISION, access,
+ 				       well_known_world_sid);
+       if (!NT_SUCCESS (status))
+@@ -701,6 +754,17 @@ _everyone_sd (void *buf, ACCESS_MASK access)
+ 	  debug_printf ("RtlAddAccessAllowedAce: %y", status);
+ 	  return NULL;
+ 	}
++      /* Everyone does not include AppContainers. */
++      PSID ac_sid = appcontainer_sid ();
++      if (ac_sid)
++	{
++	  status = RtlAddAccessAllowedAce (dacl, ACL_REVISION, access, ac_sid);
++	  if (!NT_SUCCESS (status))
++	    {
++	      debug_printf ("RtlAddAccessAllowedAce(appcontainer): %y", status);
++	      return NULL;
++	    }
++	}
+       LPVOID ace;
+       status = RtlFirstFreeAce (dacl, &ace);
+       if (!NT_SUCCESS (status))
+diff --git a/winsup/cygwin/syscalls.cc b/winsup/cygwin/syscalls.cc
+index b2dd783..e2f236e 100644
+--- a/winsup/cygwin/syscalls.cc
++++ b/winsup/cygwin/syscalls.cc
+@@ -3661,7 +3661,7 @@ seteuid (uid_t uid)
+ 	debug_printf ("NtSetInformationToken (user.token, TokenPrimaryGroup),"
+ 		      "%y", status);
+       /* Try setting default DACL */
+-      PACL dacl_buf = (PACL) alloca (MAX_DACL_LEN (5));
++      PACL dacl_buf = (PACL) alloca (MAX_DACL_LEN (6));
+       if (sec_acl (dacl_buf, true, true, usersid))
+ 	{
+ 	  TOKEN_DEFAULT_DACL tdacl = { dacl_buf };
+-- 
+2.52.0.windows.1
+
