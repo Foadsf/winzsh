@@ -30,7 +30,7 @@ jobs:
           update: true
           install: >-
             gcc make autoconf ncurses-devel libiconv-devel zip coreutils grep sed gawk less findutils which diffutils file tar gzip ncurses git
-            msys2-devel autotools cocom perl gettext-devel zlib-devel mingw-w64-cross-crt mingw-w64-cross-gcc mingw-w64-cross-zlib
+            msys2-devel base-devel autotools cocom perl gettext-devel zlib-devel mingw-w64-cross-crt mingw-w64-cross-gcc mingw-w64-cross-zlib
       - name: Build the patched MSYS2 runtime
         shell: msys2 {0}
         run: |
