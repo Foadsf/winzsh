@@ -9,6 +9,9 @@
 # Scripts/msys2-runtime/*.patch:
 #   0001  run in an AppContainer sandbox: named pipes in the container's own
 #         namespace, and the container's SID in the DACLs of Cygwin's objects
+#   0002  no console master thread where the console denies writing its input
+#         (conhost does for AppContainers): the thread's writeback looped
+#         forever and hung the interactive shell on its first fork
 # Prints the path of the built msys-2.0.dll on its last line.
 #
 # Needs the build dependencies of msys2-runtime's own CI: msys2-devel

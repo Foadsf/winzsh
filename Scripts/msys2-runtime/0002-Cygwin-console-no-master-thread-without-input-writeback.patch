@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Foad S. Farimani" <f.s.farimani@gmail.com>
+Date: Wed, 16 Dec 2026 23:18:22 +0100
+Subject: [PATCH] Cygwin: console: run without the master thread where input
+ writeback is denied
+
+Conhost refuses WriteConsoleInput, and ReadConsoleOutput, to AppContainer
+and lower-integrity clients with ERROR_ACCESS_DENIED.  cons_master_thread()
+reads the input records and writes back all but those that raise signals,
+in a loop that adds the number of records written until all are back.  A
+denied write adds nothing, so the thread spins forever holding input_mutex:
+the next read(), and every fork() that sets the console mode, waits for that
+mutex, and an interactive shell in an AppContainer hangs on its first
+command substitution, pipe or external command.
+
+The console owner now probes with an empty WriteConsoleInputW, which
+changes nothing in the input buffer.  If the console denies it, the owner
+starts no master thread and sets input_writeback_denied in the shared
+console state, so that master_thread_unavailable() is true: the console
+keeps ENABLE_PROCESSED_INPUT and raises Ctrl-C itself, and read() processes
+the other special keys, as before the master thread existed.  Both
+writeback loops also stop at a failed write instead of looping.  Outside an
+AppContainer the probe succeeds and nothing changes.
+---
+ winsup/cygwin/fhandler/console.cc       | 38 +++++++++++++++++++------
+ winsup/cygwin/local_includes/fhandler.h |  4 +++
+ 2 files changed, 33 insertions(+), 9 deletions(-)
+
+diff --git a/winsup/cygwin/fhandler/console.cc b/winsup/cygwin/fhandler/console.cc
+index 128bcf5..20758e7 100644
+--- a/winsup/cygwin/fhandler/console.cc
++++ b/winsup/cygwin/fhandler/console.cc
+@@ -587,8 +587,11 @@ remove_record:
+ 	      while (n < total_read)
+ 		{
+ 		  DWORD len;
+-		  WriteConsoleInputW (p->input_handle, input_rec + n,
+-				      min (total_read - n, inrec_size), &len);
++		  /* A failing write would otherwise loop here forever,
++		     holding input_mutex. */
++		  if (!WriteConsoleInputW (p->input_handle, input_rec + n,
++					   min (total_read - n, inrec_size), &len))
++		    break;
+ 		  n += len;
+ 		}
+ 	      release_attach_mutex ();
+@@ -660,10 +663,11 @@ remove_record:
+ 			    while (l < n)
+ 			      {
+ 				DWORD len;
+-				WriteConsoleInputW (p->input_handle,
+-						    input_tmp + l,
+-						    min (n - l, inrec_size),
+-						    &len);
++				if (!WriteConsoleInputW (p->input_handle,
++							 input_tmp + l,
++							 min (n - l, inrec_size),
++							 &len))
++				  break;
+ 				l += len;
+ 			      }
+ 			    release_attach_mutex ();
+@@ -808,6 +812,7 @@ fhandler_console::setup ()
+       con.curr_output_mode = tty::restore;
+       con.need_win32_input_mode_fix = false;
+       con.is_processed_input = false;
++      con.input_writeback_denied = false;
+     }
+ }
+ 
+@@ -2125,10 +2130,25 @@ fhandler_console::open (int flags, mode_t)
+     {
+       if (GetModuleHandle ("ConEmuHk64.dll"))
+ 	hook_conemu_cygwin_connector ();
++      /* cons_master_thread() reads input records and writes back all but
++	 those that raise signals.  Conhost refuses WriteConsoleInput to
++	 AppContainer and lower-integrity clients with ERROR_ACCESS_DENIED,
++	 and an empty write tells, without changing the input buffer.  Such
++	 a console runs without the master thread, as before it existed:
++	 ENABLE_PROCESSED_INPUT lets the console raise Ctrl-C, and read()
++	 processes the other special keys. */
++      INPUT_RECORD none;
++      DWORD written;
++      con.input_writeback_denied =
++	!WriteConsoleInputW (get_handle (), &none, 0, &written)
++	&& GetLastError () == ERROR_ACCESS_DENIED;
+       char name[MAX_PATH];
+       shared_name (name, CONS_THREAD_SYNC, get_minor ());
+-      thread_sync_event = CreateEvent(NULL, FALSE, FALSE, name);
+-      if (thread_sync_event)
++      thread_sync_event = con.input_writeback_denied ? NULL
++	: CreateEvent(NULL, FALSE, FALSE, name);
++      if (con.input_writeback_denied)
++	debug_printf ("console denies input writeback, no master thread");
++      else if (thread_sync_event)
+ 	{
+ 	  new cygthread (::cons_master_thread, this, "consm");
+ 	  WaitForSingleObject (thread_sync_event, INFINITE);
+@@ -4986,7 +5006,7 @@ fhandler_console::master_thread_unavailable (_minor_t unit)
+   DWORD owner = con.owner;
+   if (owner == (DWORD) -1) /* About to exit, however still alive */
+     return false;
+-  if (owner == 0)
++  if (owner == 0 || con.input_writeback_denied)
+     return true;
+   bool exited = false;
+   DWORD error = ERROR_SUCCESS;
+diff --git a/winsup/cygwin/local_includes/fhandler.h b/winsup/cygwin/local_includes/fhandler.h
+index c93d011..f8f460c 100644
+--- a/winsup/cygwin/local_includes/fhandler.h
++++ b/winsup/cygwin/local_includes/fhandler.h
+@@ -2164,6 +2164,10 @@ class dev_console
+ 			already processed by cons_master_thread(). */
+   bool need_win32_input_mode_fix;
+   volatile bool is_processed_input;
++  /* The console denies its owner writing to the input buffer, as conhost
++     does for AppContainer and lower-integrity clients, so the owner runs
++     no cons_master_thread(). */
++  bool input_writeback_denied;
+ 
+   inline UINT get_console_cp ();
+   DWORD con_to_str (char *d, int dlen, WCHAR w);
+-- 
+2.52.0.windows.1
+
