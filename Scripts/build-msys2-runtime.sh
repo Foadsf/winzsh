@@ -45,7 +45,7 @@ done
 
 (cd "$src/winsup" && ./autogen.sh)
 (cd "$src" &&
-    ./configure --prefix=/usr --sysconfdir=/etc --disable-dependency-tracking \
+    ./configure --prefix=/usr --sysconfdir=/etc --disable-dependency-tracking --disable-doc \
         --with-msys2-runtime-commit="$head" &&
     make -j"$(nproc)" &&
     make DESTDIR="$work/dest" install)
