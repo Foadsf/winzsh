@@ -7,8 +7,8 @@
 # Builds the msys2-runtime release that this MSYS2 runs (uname -r), so the
 # bundled programs keep the runtime they were built against, plus
 # Scripts/msys2-runtime/*.patch:
-#   0001  named pipes in the AppContainer's own namespace, so zsh runs in an
-#         AppContainer sandbox (pipe(2), FIFOs, signals and ptys need pipes)
+#   0001  run in an AppContainer sandbox: named pipes in the container's own
+#         namespace, and the container's SID in the DACLs of Cygwin's objects
 # Prints the path of the built msys-2.0.dll on its last line.
 #
 # Needs the build dependencies of msys2-runtime's own CI: msys2-devel
