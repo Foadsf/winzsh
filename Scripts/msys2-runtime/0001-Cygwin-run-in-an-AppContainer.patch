@@ -1,4 +1,4 @@
-From 3245846d0fa4706e8db4d8101c8544ee0bb12aff Mon Sep 17 00:00:00 2001
+From 8c6077eae2e92db854ce5ecf2e19773168c0e737 Mon Sep 17 00:00:00 2001
 From: "Foad S. Farimani" <f.s.farimani@gmail.com>
 Date: Wed, 16 Dec 2026 10:24:58 +0100
 Subject: [PATCH] Cygwin: run in an AppContainer
@@ -23,7 +23,7 @@ namespace or an empty string, build every pipe name with it, and skip it
 again where a pipe name is parsed.  Outside an AppContainer nothing
 changes.
 ---
- winsup/cygwin/dcrt0.cc                  |  1 +
+ winsup/cygwin/dcrt0.cc                  |  2 +
  winsup/cygwin/dtable.cc                 |  5 ++
  winsup/cygwin/fhandler/base.cc          | 34 +++++++++
  winsup/cygwin/fhandler/fifo.cc          |  6 +-
@@ -33,20 +33,21 @@ changes.
  winsup/cygwin/local_includes/security.h |  7 +-
  winsup/cygwin/sec/helper.cc             | 94 +++++++++++++++++++++++--
  winsup/cygwin/syscalls.cc               |  2 +-
- 10 files changed, 172 insertions(+), 24 deletions(-)
+ 10 files changed, 173 insertions(+), 24 deletions(-)
 
 diff --git a/winsup/cygwin/dcrt0.cc b/winsup/cygwin/dcrt0.cc
-index 7c8a60b..4c7cc68 100644
+index 7c8a60b..20fc07c 100644
 --- a/winsup/cygwin/dcrt0.cc
 +++ b/winsup/cygwin/dcrt0.cc
-@@ -743,6 +743,7 @@ dll_crt0_0 ()
- 
-   NtOpenProcessToken (NtCurrentProcess (), MAXIMUM_ALLOWED, &hProcToken);
-   set_cygwin_privileges (hProcToken);
-+  init_appcontainer_security ();
+@@ -746,6 +746,8 @@ dll_crt0_0 ()
  
    device::init ();
    do_global_ctors (&__CTOR_LIST__, 1);
++  /* After the constructors, which set the well-known SIDs. */
++  init_appcontainer_security ();
+   cygthread::init ();
+ 
+   if (!child_proc_info)
 diff --git a/winsup/cygwin/dtable.cc b/winsup/cygwin/dtable.cc
 index 206f683..ec0084b 100644
 --- a/winsup/cygwin/dtable.cc
