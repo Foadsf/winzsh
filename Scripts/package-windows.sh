@@ -65,6 +65,12 @@ if [ -n "${MSYS2_RUNTIME_DLL:-}" ]; then
     cp "$MSYS2_RUNTIME_DLL" "$bin/msys-2.0.dll"
 fi
 
+# Mark every program and DLL for ASLR.  In an AppContainer Windows relocates
+# an image that is not marked to a new address in each process, so a forked
+# child no longer finds zsh.exe or a DLL where its parent has it, and fork
+# fails.  A marked image gets one address per boot, shared by all processes.
+peflags --dynamicbase=true "$bin"/*.exe "$bin"/*.dll >/dev/null
+
 # Terminal descriptions used by Windows Terminal, ConPTY hosts, xterm.js.
 for t in x/xterm x/xterm-256color x/xterm-color c/cygwin m/ms-terminal \
          v/vt100 v/vt220 d/dumb s/screen s/screen-256color t/tmux-256color; do
