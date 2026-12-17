@@ -8,7 +8,8 @@ on:
   workflow_dispatch:
   workflow_call:
   push:
-    paths: ['Scripts/build-ape.sh', '.github/workflows/ape.yml']
+    paths: ['Scripts/build-ape.sh', 'Scripts/ape-toolchain.sh', 'Scripts/build-bsdutils-ape.sh',
+            'Scripts/bsdutils/**', '.github/workflows/ape.yml']
 
 permissions:
   contents: read
@@ -41,6 +42,34 @@ jobs:
         with:
           name: ape
           path: dist/zsh.com
+
+  bsdutils:
+    name: build BSD tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y autoconf zip unzip flex byacc meson ninja-build pkg-config
+      - name: Build
+        run: sh Scripts/build-bsdutils-ape.sh dist/bsd
+      - name: Smoke test with the APE loader
+        run: |
+          ape=build-ape/cosmocc/bin/ape-x86_64.elf
+          cd dist/bsd
+          $GITHUB_WORKSPACE/$ape ./ls -G / </dev/null
+          printf 'a\n' >f && $GITHUB_WORKSPACE/$ape ./sed -i '' 's/a/b/' f && cat f
+          $GITHUB_WORKSPACE/$ape ./date -v-1d -u +%F
+          $GITHUB_WORKSPACE/$ape ./stat -f '%N %z' f
+      - name: Log
+        if: always()
+        run: tail -c 60000 build-ape/bsdutils-ninja.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bsdutils
+          path: |
+            dist/bsd
+            dist/bsdutils-failed.txt
 
   run:
     name: run on ${{ matrix.os }}
